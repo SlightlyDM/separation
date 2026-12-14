@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Separation</title>
+<meta name="claude:search" content="A minimalist air-traffic logic puzzle for phones. Place one plane in every row, column and colored airspace sector so that no two planes touch, even diagonally. Bright grid with tap and drag controls, lives, sounds, undo, 1,000 levels and a hint button that explains the next logical step. Similar to Queens and Star Battle.">
+<style>
+  :root {
+    --bg: #ffffff; --ink: #1f1f22; --muted: #85858c; --line: #1f1f22;
+    --bad: #e5383b; --good: #22a55b; --btn: #f1f1f3;
+  }
+  :root { color-scheme: light; }
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; align-items: center;
+    padding: max(12px, env(safe-area-inset-top)) 14px max(16px, env(safe-area-inset-bottom)); user-select: none; }
+  header { width: 100%; max-width: 520px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header .sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .iconbtn { border: 0; background: var(--btn); color: var(--ink); border-radius: 10px;
+    width: 38px; height: 38px; font-size: 18px; cursor: pointer; }
+  .iconbtn:disabled { opacity: .35; }
+  .status { display: flex; align-items: center; justify-content: space-between; width: min(94vw, 520px, 62vh); margin: 10px 0 8px; }
+  .timer { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+  .hearts { display: flex; gap: 4px; }
+  .hearts svg { width: 22px; height: 22px; transition: transform .25s; }
+  .hearts svg path { fill: var(--bad); transition: fill .25s; }
+  .hearts svg.lost path { fill: #dcdce0; }
+  .hearts svg.lost { animation: heartLost .45s ease-out; }
+  @keyframes heartLost { 0% { transform: scale(1.5); } 40% { transform: scale(.7) rotate(-12deg); } 100% { transform: scale(1); } }
+
+  #board { --n: 5; width: min(94vw, 520px, 62vh); aspect-ratio: 1; display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0,1fr)); grid-template-rows: repeat(var(--n), minmax(0,1fr)); border: 2.5px solid var(--line); border-radius: 6px;
+    overflow: hidden; touch-action: none; }
+  .cell { position: relative; display: flex; align-items: center; justify-content: center;
+    border-right: 1px solid rgba(0,0,0,.12); border-bottom: 1px solid rgba(0,0,0,.12); }
+  .cell.bR { border-right: 2.5px solid var(--line); }
+  .cell.bB { border-bottom: 2.5px solid var(--line); }
+  .cell.lastC { border-right: 0; } .cell.lastR { border-bottom: 0; }
+  .cell svg.x { width: 42%; height: 42%; overflow: visible; }
+  .cell svg.x path { stroke: rgba(0,0,0,.5); stroke-width: 15; stroke-linecap: round; fill: none; }
+  .cell.popX svg.x { animation: popX .26s cubic-bezier(.3,1.6,.5,1); }
+  @keyframes popX { 0% { transform: scale(.2) rotate(-35deg); opacity: 0; } 60% { transform: scale(1.3) rotate(6deg); opacity: 1; } 100% { transform: scale(1) rotate(0); } }
+  .cell.popX::after { content: ""; position: absolute; inset: 0; background: #fff; animation: flash .3s ease-out forwards; pointer-events: none; }
+  @keyframes flash { 0% { opacity: .55; } 100% { opacity: 0; } }
+  .cell.popIcon svg.icon { animation: popIcon .42s cubic-bezier(.3,1.7,.45,1); }
+  @keyframes popIcon { 0% { transform: scale(.1); } 55% { transform: scale(1.25); } 100% { transform: scale(1); } }
+  .cell.wrong { animation: shake .4s; }
+  .cell.wrong svg.icon path { fill: var(--bad); }
+  @keyframes shake { 20%,60% { transform: translateX(-4px); } 40%,80% { transform: translateX(4px); } }
+  .cell.wrong::after { content: ""; position: absolute; inset: 0; background: var(--bad); opacity: .25; pointer-events: none; }
+  #board.won .cell svg.icon { animation: winWave .6s ease-in-out both; animation-delay: var(--d); }
+  @keyframes winWave { 50% { transform: scale(1.3) translateY(-10%); } }
+  .cell .dot { width: 18%; aspect-ratio: 1; border-radius: 50%; background: rgba(0,0,0,.18); }
+  .cell svg.icon { width: 74%; height: 74%; }
+  .cell svg.icon path { fill: var(--ink); }
+  .cell.conflict svg.icon path { fill: var(--bad); }
+  .cell.hintFocus::after { content: ""; position: absolute; inset: 2px; border: 2px dashed rgba(0,0,0,.55); border-radius: 4px; }
+  .cell.hintElim::before { content: ""; position: absolute; inset: 0; background: rgba(214,69,61,.28); animation: pulse 1.1s ease-in-out infinite; }
+  .cell.hintPlace::before { content: ""; position: absolute; inset: 0; background: rgba(47,143,91,.35); animation: pulse 1.1s ease-in-out infinite; }
+  .cell.hintBad::before { content: ""; position: absolute; inset: 0; background: rgba(214,69,61,.45); animation: pulse 1.1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  .bar { display: flex; gap: 8px; margin-top: 14px; width: min(94vw, 520px); }
+  .bar button { flex: 1; border: 0; background: var(--btn); color: var(--ink); border-radius: 12px;
+    padding: 12px 0; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .bar button:disabled { opacity: .35; }
+  .toggles { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 18px; margin-top: 12px; font-size: 14px; color: var(--muted); }
+  .toggles label { display: flex; align-items: center; gap: 6px; }
+
+  #hint { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom));
+    width: min(94vw, 520px); background: #fff; border-radius: 14px; box-shadow: 0 6px 30px rgba(0,0,0,.18);
+    padding: 14px 16px; display: none; font-size: 15px; line-height: 1.4; }
+  #hint .tag { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-bottom: 4px; }
+  #hint .row { display: flex; gap: 8px; margin-top: 10px; }
+  #hint button { flex: 1; border: 0; border-radius: 10px; padding: 10px; font-size: 14px; font-weight: 600; background: var(--btn); }
+  #hint button.primary { background: var(--ink); color: #fff; }
+
+  .sheet { position: fixed; inset: 0; background: rgba(20,20,25,.45); display: none; align-items: center; justify-content: center; padding: 18px; }
+  .sheet .card { background: #fff; border-radius: 16px; padding: 20px 20px 16px; max-width: 420px; width: 100%; }
+  .sheet h2 { margin: 0 0 10px; font-size: 20px; }
+  .sheet ul { padding-left: 18px; margin: 8px 0 12px; line-height: 1.55; }
+  .sheet p { margin: 6px 0; line-height: 1.45; color: #4a4741; }
+  .sheet button { width: 100%; border: 0; background: var(--ink); color: #fff; border-radius: 12px; padding: 12px; font-size: 15px; font-weight: 600; margin-top: 8px; }
+  .card.lv { max-width: 520px; max-height: 88vh; display: flex; flex-direction: column; padding-bottom: 12px; }
+  .lvhead { display: flex; align-items: baseline; justify-content: space-between; }
+  .lvhead span { color: var(--muted); font-size: 14px; }
+  .lvscroll { overflow-y: auto; margin: 12px -4px 0; padding: 0 4px; flex: 1; -webkit-overflow-scrolling: touch; }
+  .lvscroll h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 14px 0 6px; }
+  .lvgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+  .lvgrid button { margin: 0; padding: 0; height: 44px; border-radius: 10px; background: var(--btn); color: var(--ink);
+    font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .lvgrid button.done { background: #c8f0d6; color: #146b38; }
+  .lvgrid button.cur { outline: 2.5px solid var(--ink); outline-offset: -2.5px; }
+  .sheet textarea { width: 100%; font: 13px/1.4 ui-monospace, monospace; border: 1px solid #d6d6dc; border-radius: 10px; padding: 8px; resize: none; word-break: break-all; }
+  .sheet button.ghost { background: var(--btn); color: var(--ink); }
+  .big { font-size: 40px; text-align: center; margin: 4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex; gap:6px">
+    <button class="iconbtn" id="levelsBtn" aria-label="All levels">▦</button>
+    <button class="iconbtn" id="prev" aria-label="Previous level">‹</button>
+  </div>
+  <div style="text-align:center">
+    <h1 id="title">Level 1</h1>
+    <div class="sub" id="sub"></div>
+  </div>
+  <div style="display:flex; gap:6px">
+    <button class="iconbtn" id="rulesBtn" aria-label="Rules">?</button>
+    <button class="iconbtn" id="next" aria-label="Next level">›</button>
+  </div>
+</header>
+<div class="status"><div class="hearts" id="hearts"></div><div class="timer" id="timer">0:00</div></div>
+<div id="board"></div>
+<div class="bar">
+  <button id="undo">Undo</button>
+  <button id="hintBtn">Hint</button>
+  <button id="reset">Reset</button>
+</div>
+<div class="toggles">
+  <label><input type="checkbox" id="livesOn"> Lives</label>
+  <label><input type="checkbox" id="soundOn"> Sound</label>
+  <label><input type="checkbox" id="autoX"> Auto-dot blocked cells</label>
+</div>
+
+<div id="hint">
+  <div class="tag" id="hintTag">Hint</div>
+  <div id="hintText"></div>
+  <div class="row"><button id="hintClose">Close</button><button class="primary" id="hintApply">Do it for me</button></div>
+</div>
+
+<div class="sheet" id="rules"><div class="card">
+  <h2>Separation</h2>
+  <ul>
+    <li>Put <b>one plane in every row</b> and <b>every column</b>.</li>
+    <li>Put <b>one plane in every colored sector</b>.</li>
+    <li>Planes need <b>separation</b>: they can't touch, not even diagonally.</li>
+  </ul>
+  <p><b>Tap</b> to put down or pick up an ✕.<br><b>Double-tap</b> to place a plane.<br><b>Drag</b> to paint ✕'s, or drag from an ✕ to erase.</p>
+  <p>A wrong plane costs a heart. Lose all 3 and the level restarts. That's it, no ads, no waiting. Turn Lives off below if you just want to chill.</p>
+  <p>Every puzzle has exactly one answer and can be solved without guessing. Stuck? Tap <b>Hint</b> for the next logical step.</p>
+  <button id="rulesClose">Got it</button>
+</div></div>
+
+<div class="sheet" id="levels"><div class="card lv">
+  <div class="lvhead"><h2>Levels</h2><span id="lvCount"></span></div>
+  <button id="lvContinue">Continue: level 1</button>
+  <div class="lvscroll" id="lvList"></div>
+  <div style="display:flex; gap:8px"><button id="lvTransfer" class="ghost">Transfer progress</button><button id="lvClose" class="ghost">Close</button></div>
+</div></div>
+
+<div class="sheet" id="xfer"><div class="card">
+  <h2>Transfer progress</h2>
+  <p>Moving to another copy of the game? Copy this code here, then paste it into the other one.</p>
+  <textarea id="xferOut" readonly rows="3"></textarea>
+  <button id="xferCopy">Copy my code</button>
+  <p style="margin-top:16px">Have a code from another copy? Paste it here:</p>
+  <textarea id="xferIn" rows="3" placeholder="Paste code"></textarea>
+  <button id="xferLoad">Load progress</button>
+  <p id="xferMsg" style="min-height:1.4em; color: var(--muted)"></p>
+  <button id="xferClose" class="ghost">Close</button>
+</div></div>
+
+<div class="sheet" id="lost"><div class="card" style="text-align:center">
+  <h2>Loss of separation</h2>
+  <p>Three wrong planes. The board resets, and you get a fresh 3 hearts.</p>
+  <button id="lostRetry">Try again</button>
+</div></div>
+
+<div class="sheet" id="win"><div class="card" style="text-align:center">
+  <div class="big" id="winIcon"></div>
+  <h2>Airspace clear</h2>
+  <p id="winText"></p>
+  <button id="winNext">Next level</button>
+</div></div>
+
+<script>// Shared puzzle logic: human-style deduction engine + brute-force uniqueness check.
+// Works in Node (module.exports) and in the browser (global CatLogic).
+(function (root) {
+  const DIRS8 = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+
+  // ---- units: rows, cols, regions -------------------------------------------
+  function buildUnits(regions) {
+    const n = regions.length, units = [];
+    for (let r = 0; r < n; r++) units.push({ kind: 'row', id: r, cells: [...Array(n)].map((_, c) => [r, c]) });
+    for (let c = 0; c < n; c++) units.push({ kind: 'col', id: c, cells: [...Array(n)].map((_, r) => [r, c]) });
+    const reg = [...Array(n)].map(() => []);
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) reg[regions[r][c]].push([r, c]);
+    reg.forEach((cells, i) => units.push({ kind: 'region', id: i, cells }));
+    return units;
+  }
+
+  // Cells ruled out by a cat at (r,c): same row, col, region, and the 8 neighbours.
+  function ruledOutBy(regions, r, c) {
+    const n = regions.length, out = [];
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+      if (i === r && j === c) continue;
+      if (i === r || j === c || regions[i][j] === regions[r][c] ||
+          (Math.abs(i - r) <= 1 && Math.abs(j - c) <= 1)) out.push([i, j]);
+    }
+    return out;
+  }
+
+  // ---- state ----------------------------------------------------------------
+  // cand[r][c] = true if a cat could still go there; cat[r][c] = true if placed.
+  function makeState(regions, cats, xs) {
+    const n = regions.length;
+    const cand = [...Array(n)].map(() => Array(n).fill(true));
+    const cat = [...Array(n)].map(() => Array(n).fill(false));
+    if (xs) for (const [r, c] of xs) cand[r][c] = false;
+    if (cats) for (const [r, c] of cats) place({ regions, cand, cat }, r, c);
+    return { regions, cand, cat, n };
+  }
+  function place(s, r, c) {
+    s.cat[r][c] = true; s.cand[r][c] = false;
+    for (const [i, j] of ruledOutBy(s.regions, r, c)) s.cand[i][j] = false;
+  }
+  function clone(s) {
+    return { regions: s.regions, n: s.n, cand: s.cand.map(a => a.slice()), cat: s.cat.map(a => a.slice()) };
+  }
+  const unitHasCat = (s, u) => u.cells.some(([r, c]) => s.cat[r][c]);
+  const unitCands = (s, u) => u.cells.filter(([r, c]) => s.cand[r][c]);
+  const label = (u) => u.kind === 'row' ? `row ${u.id + 1}` : u.kind === 'col' ? `column ${u.id + 1}` : `this sector`;
+
+  function* combos(arr, k, start = 0, acc = []) {
+    if (acc.length === k) { yield acc.slice(); return; }
+    for (let i = start; i < arr.length; i++) { acc.push(arr[i]); yield* combos(arr, k, i + 1, acc); acc.pop(); }
+  }
+
+  // ---- find the next human-style deduction ----------------------------------
+  // Returns { level, type:'place'|'eliminate', cells, focus, text } or null.
+  // level: 1 = singles, 2 = region locked to a line (or vice versa),
+  //        3 = groups of 2-3 locked together, 4 = "a cat here would starve a unit".
+  function nextStep(s) {
+    const units = buildUnits(s.regions);
+    const open = units.filter(u => !unitHasCat(s, u));
+
+    // Broken state check (a unit with no cat and no room)
+    for (const u of open) if (unitCands(s, u).length === 0)
+      return { level: 0, type: 'broken', cells: [], focus: u.cells, text: `Something's off: ${label(u)} has no room left for a plane. Check your ✕'s and planes.` };
+
+    // L1: only one spot left in a unit
+    for (const kind of ['region', 'row', 'col']) for (const u of open.filter(x => x.kind === kind)) {
+      const cs = unitCands(s, u);
+      if (cs.length === 1) return { level: 1, type: 'place', cells: cs, focus: u.cells,
+        text: `Only one open cell left in ${label(u)}, so the plane goes there.` };
+    }
+
+    // L2/L3: k regions whose candidates fit inside k rows (or cols) -> clear the rest of those lines.
+    //        and the mirror: k rows (cols) whose candidates fit inside k regions -> clear the rest of those regions.
+    const openRegions = open.filter(u => u.kind === 'region');
+    for (const lineKind0 of ['row', 'col']) {
+      const idx = lineKind0 === 'row' ? 0 : 1;
+      const lineKind = lineKind0 === 'row' ? 'row' : 'column';
+      const openLines = open.filter(u => u.kind === lineKind0);
+      for (let k = 1; k <= 3; k++) {
+        // regions -> lines
+        for (const group of combos(openRegions, k)) {
+          const lines = new Set();
+          group.forEach(u => unitCands(s, u).forEach(cell => lines.add(cell[idx])));
+          if (lines.size !== k) continue;
+          const gIds = new Set(group.map(u => u.id));
+          const elim = [];
+          for (const L of lines) for (let t = 0; t < s.n; t++) {
+            const [r, c] = lineKind0 === 'row' ? [L, t] : [t, L];
+            if (s.cand[r][c] && !gIds.has(s.regions[r][c])) elim.push([r, c]);
+          }
+          if (elim.length) {
+            const lineNames = [...lines].sort((a, b) => a - b).map(v => v + 1).join(' & ');
+            const text = k === 1
+              ? `This sector's open cells all sit in ${lineKind} ${lineNames}. Its plane must be in that ${lineKind}, so nothing else in ${lineKind} ${lineNames} can have a plane.`
+              : `These ${k} sectors only fit in ${lineKind}s ${lineNames}. They'll use up those ${k} ${lineKind}s, so every other cell in them is out.`;
+            return { level: k === 1 ? 2 : 3, type: 'eliminate', cells: elim,
+              focus: group.flatMap(u => unitCands(s, u)), text };
+          }
+        }
+        // lines -> regions
+        for (const group of combos(openLines, k)) {
+          const regs = new Set();
+          group.forEach(u => unitCands(s, u).forEach(([r, c]) => regs.add(s.regions[r][c])));
+          if (regs.size !== k) continue;
+          const gIds = new Set(group.map(u => u.id));
+          const elim = [];
+          for (let r = 0; r < s.n; r++) for (let c = 0; c < s.n; c++) {
+            const lineId = lineKind0 === 'row' ? r : c;
+            if (s.cand[r][c] && regs.has(s.regions[r][c]) && !gIds.has(lineId)) elim.push([r, c]);
+          }
+          if (elim.length) {
+            const names = group.map(u => u.id + 1).sort((a, b) => a - b).join(' & ');
+            const text = k === 1
+              ? `Every open cell in ${lineKind} ${names} is in the same sector. That sector's plane has to be in ${lineKind} ${names}, so the rest of the sector is out.`
+              : `${lineKind[0].toUpperCase() + lineKind.slice(1)}s ${names} only touch ${k} sectors between them. Those sectors' planes must be in these ${lineKind}s, so the rest of those sectors is out.`;
+            return { level: k === 1 ? 2 : 3, type: 'eliminate', cells: elim,
+              focus: group.flatMap(u => unitCands(s, u)), text };
+          }
+        }
+      }
+    }
+
+    // L4: a cat here would leave some unit with no room at all.
+    for (let r = 0; r < s.n; r++) for (let c = 0; c < s.n; c++) {
+      if (!s.cand[r][c]) continue;
+      const t = clone(s); place(t, r, c);
+      for (const u of buildUnits(s.regions)) {
+        if (unitHasCat(t, u)) continue;
+        if (unitCands(t, u).length === 0) {
+          const victim = u.kind === 'region' ? 'a sector' : label(u);
+          return { level: 4, type: 'eliminate', cells: [[r, c]], focus: u.cells.filter(([i, j]) => s.cand[i][j]),
+            text: `If a plane went here, it would block every open cell in ${victim}. So this cell is out.` };
+        }
+      }
+    }
+    return null;
+  }
+
+  function applyStep(s, step) {
+    if (step.type === 'place') for (const [r, c] of step.cells) place(s, r, c);
+    else for (const [r, c] of step.cells) s.cand[r][c] = false;
+  }
+
+  // Solve purely by logic; returns { solved, maxLevel, steps, counts }
+  function logicSolve(regions) {
+    const s = makeState(regions);
+    let maxLevel = 0, steps = 0; const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    for (;;) {
+      const catsPlaced = s.cat.flat().filter(Boolean).length;
+      if (catsPlaced === s.n) return { solved: true, maxLevel, steps, counts };
+      const st = nextStep(s);
+      if (!st || st.level === 0) return { solved: false, maxLevel, steps, counts };
+      applyStep(s, st); steps++; counts[st.level]++;
+      maxLevel = Math.max(maxLevel, st.level);
+    }
+  }
+
+  // Count solutions (stop at `limit`) by row-wise backtracking.
+  function countSolutions(regions, limit = 2) {
+    const n = regions.length; let count = 0;
+    const colUsed = Array(n).fill(false), regUsed = Array(n).fill(false);
+    const pos = Array(n).fill(-1);
+    (function go(r) {
+      if (count >= limit) return;
+      if (r === n) { count++; return; }
+      for (let c = 0; c < n; c++) {
+        if (colUsed[c] || regUsed[regions[r][c]]) continue;
+        if (r > 0 && Math.abs(pos[r - 1] - c) <= 1) continue;
+        colUsed[c] = regUsed[regions[r][c]] = true; pos[r] = c;
+        go(r + 1);
+        colUsed[c] = regUsed[regions[r][c]] = false;
+      }
+    })(0);
+    return count;
+  }
+
+  const api = { buildUnits, ruledOutBy, makeState, nextStep, applyStep, logicSolve, countSolutions, DIRS8 };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.CatLogic = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+const LEVELS = ["5|0000211002112221324214442|20413|1","5|0022200142033420344204442|02413|1","5|0022200122332223324433344|02413|1","5|0333303122333423344434444|02413|1","5|0003300031204314443344443|24031|1","5|1100011233222332223324233|30241|2","5|0003302213023332244322433|03142|2","5|0000100111002113333133344|14203|2","5|0011133111331123344444444|02413|2","5|0002200122334423344233444|02413|1","5|2210022133223332233324433|42031|2","5|2000023331233312333324333|24031|2","5|2220012203222232444324443|30241|2","5|2410024113244332443344444|42031|2","5|0111101111224132444324444|03142|3","5|0000000110241114413344333|42031|4","5|0001100111331423334233344|02413|3","5|0011100111022113321133444|14203|3","5|2220021140224444443444333|42031|4","5|1102311123132233333333444|20314|1","5|1100011110243304433044430|42031|4","5|1110031100311123111444444|31402|4","5|2110021111222234443344433|42031|4","5|0211122111224132243344433|03142|4","5|0000042001424314443144441|24130|4","5|0000100041024440243344433|24130|4","5|0011131111332213344433444|14203|4","5|0000002011020134201344433|03142|4","5|2022122221222113333134441|14203|4","5|0111211122332223332234442|02413|1","5|1100011322133221332211442|20413|4","5|1110012000122231112314222|30241|4","5|2220211202322223333233444|31402|4","5|0013300113203332333324443|13042|4","5|1000011003222232233344333|30241|4","5|0233302313224132241324433|03142|4","5|0001100011024442244344443|03142|4","5|1100011022311123422234444|31402|4","5|0000102011022332223324443|03142|4","5|3000031220332203442034420|41302|2","6|000011245551245553445533445555555555|250413|2","6|000000000001002211042233044553445553|052413|2","6|100000111000111022131122133422134455|204135|2","6|222210222110222230222530422533425553|531402|2","6|133000133222333552335552335544555554|305142|2","6|000000000155200135244435554445555555|130425|2","6|111002155302555332553344553344555334|305241|3","6|300011333111223111553444554444554444|350241|2","6|022222002211552223554443544443554444|042531|2","6|000001022311022333225334225554225554|041352|2","6|200111224313224333244433444444455444|240531|2","6|112200111220111222552223554443555544|413520|3","6|311100311100342220342220344400554000|524031|2","6|111003111033112333122333144333445533|402513|2","6|440011420013422333442322442222445555|241305|3","6|000000000001002111302411302444555554|352041|4","6|000221330221322222324455444445444455|153024|3","6|000222112222444222443322445555455555|205314|3","6|110022100224113224133444155444554444|304251|4","6|111000111200112223144443444453444455|302514|2","6|003322011322444322444322444225444555|025314|4","6|200011221111222111221113254413255513|240531|4","6|400001402221442333444533444533444533|152403|4","6|000000020001220111223314224444255544|350241|4","6|400111444113245533245333445553455533|240513|4","6|000011000112444412443322444422444455|135204|4","6|000011000011200111233544225554555555|140253|4","6|000000130000133222113355443355433355|205314|4","6|221003221113223333223343223544555544|420351|4","6|531000531222532224533324533444553333|524130|2","6|111002111122112222344422354422554422|425031|4","6|333300111332555322455333445533455555|415302|4","6|055111025511225311255334255334255444|041352|4","6|000011020115022135222435224445224445|031425|4","6|110000111000331120433522435552555552|514203|4","6|110000111000114200114233154443554433|413520|4","6|110000111100212000222350444350444450|520314|4","6|000011000011230011233011233544235544|140253|4","6|000011022213424433424333444353444455|241305|4","6|220011222011222311222313244333445533|240513|2","6|201111201111231411233444255544555555|140253|4","6|222200111233122233444223444455444555|402513|4","6|002211002221022331000331403333443555|152403|4","6|330011330111322111333414334444554444|352041|4","6|500111522111552211533211552241552241|253140|4","6|444001422301422333422333422233425555|351402|4","6|111000111000111320333322353442355544|524031|4","6|001155001115241355244335244435445555|130425|4","6|001111224111244441253344555544555444|140352|4","6|000111000011002111022113452133455553|142503|3","6|001111032221333222322244334444555444|153042|4","6|002222111112113332414335444335443355|025314|4","6|111000111100223000333400553440555544|530241|4","6|100000114002444222444332444445444555|205314|4","6|000000111030221033244053445553455533|420513|4","6|311102331102331222334424334444355555|425031|4","6|111100221111222111233111233444554444|530241|4","6|000115300115302555332455334455444555|142035|4","6|330222330211332221533331555344555554|253140|4","6|001111002311422311422331422331445511|152403|2","6|001133000133022233022223224453222453|031524|4","6|100000112200222330444333444335443335|302415|4","6|111120131120331124533444534444554444|524130|4","6|000001220001220355440355455555455555|251304|4","6|200000220011222113222333422353442253|251304|4","6|400000402231442231422333442533444533|152403|4","6|300002311222331222534444535444555444|425130|4","6|110000111120134220334222334422355444|524031|4","6|000000002021002221032421334441355544|053142|4","6|111002331122333142353344555444555444|425031|3","6|001122111122111222144322443352445552|025314|4","6|111100211104223004553044555045555555|530241|4","6|111000111100223100233100555440555544|530241|4","6|400000410220413220433322433522435522|514203|4","6|510000511020531120531222555442555442|524130|4","6|222000221100222203242203444555455555|420513|4","6|111103112203411203413333455335555555|413502|4","6|002111222111223331333531333544355554|140253|4","6|000000002111002331222231455533455555|152403|4","6|400222441122433322433332434535444555|135204|4","7|1110022111032211103221333322333442233444523664555|4061352|2","7|0000111200111124333116443331644443164445116645555|3605241|2","7|1110000111110011224431554433155546615556661555666|3026415|2","7|1111200111123011112334445553645555566555556666665|5246130|3","7|1000000110000011032203333222433322243335554443665|3152064|2","7|1111000110000011105024333522435555566665666666666|5163042|3","7|6220011622000166243336644333644433566645356665555|3625140|3","7|0022111022213322222332244633224466354466335446663|1426305|3","7|3110000311102033110223311142334444433455443355566|3150246|2","7|0000001000004152044445244433555446355556635555663|2615304|2","7|2200001220001132221113322111334221144455516655555|4630251|2","7|0000011000021200022223022222333344255344665334666|2530416|3","7|0022111022311142433114444355444445564666656666666|0514263|3","7|0000111000000100021113222444332444455444445555566|2630415|3","7|1100333110033322205332400536446556644655564666666|3025146|3","7|4110000421100042133304443300444333044433354663335|5314062|4","7|2111100222211122221112222231666433355644466666666|6415302|4","7|2220000220001122200006223334665353466555556665555|3514620|3","7|0011322411333244633224663333446653346655556666555|0264153|3","7|1111200133122533332553334445633445566666656666665|5041362|2","7|0000002010000211100223342222344422534442256664555|4150362|3","7|3222200321120033222203333226336466633646653666665|5240361|3","7|0000333011111321433332243533444353544455556655555|3506241|3","7|0023114222314452233445233644553666455566665556666|0413625|3","7|0001114001114420011142033144333444455336645553364|2403615|3","7|0000011000011120003312223331255533455333345553366|2403615|3","7|0022221022441144243556444355644433566466356666666|0524163|3","7|3000122330111230001123344444555546655556665555666|1360425|3","7|0033111003112200331120033322005364405556665555666|0362514|3","7|0000133204013325403335544363555466655566665666666|2406315|3","7|0000000211000022503445556344566644455566445666664|5204613|4","7|1110000611023066422336444443665444465555546665555|5136420|3","7|0000011020011122311112233111244335122435512663555|4603152|4","7|1110000111000011100223332222334552233455256666555|4150263|3","7|0000000100000011022221122433512246655444465444466|2036415|4","7|0011113621111362441336444333644433366443356665555|0415362|4","7|1100000111100011112203512222351224635526463352666|3140526|4","7|1111100122133022113302414330244430044446654466665|5304162|4","7|0000011022111104222130422233044433344453334445663|0426135|4","7|0011112511222255332245553444566644455666445666664|0253614|2","7|2222000221100022266004266635444463544466554446666|4205163|4","7|0000000101011111111123161222366444236645553366665|1460352|4","7|1111200111122211662235664223556444455664445666666|5146302|4","7|1111000141120044412224443322466633346666356666655|4253061|4","7|1110000111000011100201332224155222415662241666444|4052613|4","7|0000011000011133221113331111333555433555443335566|1420635|4","7|0011223111222351422335142233544423355544335554466|0246315|4","7|0000111020111102011112223116444356645555665556666|2513046|4","7|2111000211110022100002223340223334022544446655555|6413520|4","7|1122200111122511222251224335644445566666566666666|6024153|2","7|2220000221110023300052333555443355544635554463555|6403152|4","7|0002221002221132242163544446354444655466465444666|2640315|4","7|1110000331110234414423444444555546455556645566664|5260413|4","7|1111000111100051100025533332554466255666665666666|5164203|4","7|2000011200004122244412224335224465522446554446655|1604253|4","7|3331100333110233345023334555334455566645556664445|5360241|4","7|0000000100022211604423366442536664455566465566666|3061524|4","7|2200311225336122533662453336245333655553365555666|2604135|4","7|0000011002001100200112222331224433354466365556666|1625304|4","7|0333333003311204331224443666444466644466554466655|0463152|3","7|1100000111000011110025133302514332255466225566222|5164203|4","7|1100022312202233322223344424334444433455446665544|3150642|4","7|0001133001133300033220043326044332604453360445366|0264135|4","7|0001111001111320011332222333222433355446335566633|2506314|4","7|0111111002114422211442233444553664455566445556664|0413625|4","7|1111100411110041110024133002445566645566664666666|5163024|4","7|0000011000001120001112233444255334622556662555666|1603524|4","7|2220000220010022631054463335646555566655556666655|6403152|4","7|0000011022111100221112222311223334453336445666644|1524603|4","7|0000222000022103322210333444333344633555663335566|0631425|3","7|0000000111002011100221513322554452255555225555662|3164205|4","7|0113322041132244133224433335444455544455556645555|0364251|4","7|2200001220200122222232443333244333344655334466633|3605142|4","7|1110000111112231333323134332333442254444445554666|3162405|4","7|0000022010002231330023333022334442235544223355666|3160425|4","7|1001133111123352222335442333554463355466365555666|2046315|4","7|2000111200001122003112253311225364122556465555666|1603524|4","7|1111100311111033222003333222332224433355443366544|5130642|4","7|5555500531110053322045332004553300455333345566444|5241603|4","7|2400111244431124433314433633444666546446556666666|2503164|3","7|1100333110033352203335544333554444355446635544466|3026415|4","7|0000111001111103114423311442334444235446223544666|2460315|4","7|1111110113332011133203333422553344265556626666662|6052413|4","7|0000001000011120011132221113225143355564335566666|2506413|4","7|2221001222111122211112211131444663354446335556633|4615203|4","7|2000011200111122011112233111222344422444552266655|1502463|4","7|0000000000001130222113324211534466153444663336666|2641305|4","7|1111000111132211113321333322444322264334556444455|4263150|4","7|0000555111003514422351443335146665566665556666655|2035164|4","7|2000001200331122223342223334266334426665542266655|1503642|3","7|2200011220441120044132244413664545566655556666655|3506241|4","7|0000111000111200112220443322004444455444465444666|1364205|4","7|2200111320004132244443335444555546455656665566666|3620415|4","7|0000033100203315522335552233554463355556335556663|2046315|4","7|0001111000011102221113332222353222435333645533664|2530614|4","7|2210000221100021100304110030441553364155556665555|6305142|4","7|1100022111002244132224113336441533644156664416666|2064135|4","7|1100000110000011332001332200134445513444451366645|5041362|4","7|0001111200001122000115200113522441352544335554666|2516304|4","7|0001111201114422314445333344533634453366445536664|2413605|3","7|0000111220114422334442233446523444652364666666666|2413506|4","7|2000111200001122000012233333233444323644552366455|1502463|4","7|0000001002201100020443322444532224653222665222666|2631504|4","7|1111100111100011122201553300455666044555665555666|6153024|4","7|2200000221136622133642223664555566455555665555566|4203615|4","7|1110000111000311122331412233544423355663336663333|5146302|4","7|1111000212111022200002330400223544062355446655544|6402531|4","7|0000000000100030311423333442336664456666445666664|1362504|4","7|0011111333333122233114443335433355546665554666665|1624053|4","7|1100000111000013002203333222443332264435226444555|6253140|3","7|2000000200010023331552223355446635566666556666555|6403152|4","7|1100002133002211300221433322443332244365226666522|5063142|4","7|1110000122220011222001122333552244355566665555666|3026415|4","7|1100000111100011122332222333442553366553336555555|5246130|4","7|1100000110200311122231142433114443544444354666335|4035261|4","7|2221110211100023330334443336444466644556664466666|6204135|4","7|0001111001113304112234441123444555566656666666666|0246135|4","7|1111000111000614222364422336442235644466566666666|6024153|4","7|2000411222244122234416233444655334466566466666666|1603524|4","7|0001112001112200111220013322501333455334445555664|0253614|3","7|1110000111233311123331445535144555544666654466665|4035162|4","7|0000044011004403332460333246003444655346665554666|3142506|4","7|0022221202211122241312224431555444154444445554664|1625304|4","7|2222100221110322221132225133245553344555356655555|6425130|4","7|1000000120220022223005233330544430055533335533366|4025316|4","7|1110002133330213334223343444364345466444556666555|3051462|4","7|1112220511222051134225133442554446255566625666666|6152403|4","7|0000012000011202202220322252334445236655526655555|2461350|4","7|0000555000111503112250314255333445566365556666655|0351462|4","7|2221003222103324223332444333444433344445334466555|5306142|4","8|0002222400122224011222240312722403177444031174750666777507777777|02415736|2","8|2200311122233331442333334443443346444553666555536665557366655773|37260415|2","8|1110000011111220111222203311222231142222354442225555662277766666|74603152|2","8|1100000011420000144222003442000034445500374445053766655577766665|61503742|2","8|1155500215555522555335245533334455533334755333447663644477666444|50637241|2","8|5550000152000011522200005222222355554443555666675666667756666777|36174025|2","8|1110000011132240111324441333244411132444555225445655554466557774|30427516|2","8|4444444044114320444433224466333346655333465557736666557766665777|72640315|2","8|1140022214422222444423334444553764445557664455576647755767777777|30462517|2","8|0000000005100000551332225117374455577774577777767776667677766666|52647031|2","8|0000111203311222333444273554444755554647555566776655667766666777|13604257|3","8|0000011100011113244133332441353544413555644455556464455566677555|35061724|2","8|0003332200031122444333324444436644455666445557664455776645577776|14750263|2","8|1100222711022227113222773134222733344447335644775556677766667777|31506247|3","8|1110000211110022111100223115504231155446335577463335577635557777|31605274|3","8|0000000301000333010333221100333360005554660755546777575577777755|31647502|3","8|0002222210002222122222443322224435555446355555665555666655776666|20516473|2","8|0000111100001111020011112223444422536664255666662576666677777666|05137264|3","8|0000000011111022111100423355444235544444555544446655555467755555|64715302|3","8|1110000215132222555332445553664477556444775664447666664477766666|60537241|2","8|2210000022111000222110032221130344233333647333536773755567777555|74251603|3","8|1100044411222444111124441333244411334444113344451116667566667775|20415736|3","8|0000001120000331220333312333334422333444523374445555776655577776|27135064|3","8|0000001102200111020000110222553144455331667757716777777167777111|57162403|3","8|0000000122000011200000012234466625344666557777765777777677777777|36024175|3","8|0002222250312222553144245533444455544447565647775666677766777777|13625047|3","8|0003333133333211333542227355444473354444775554447757556477777566|07514263|3","8|4442200144442201342222113442222277475522777755667777756677777776|57302461|3","8|2110000021110000222000002222307744333777455777774556667755666777|63140257|3","8|0001111400011114201111142031111423331444333333353366377533666777|14025736|3","8|0001144420001144270036447703366475033664755536667553366677555666|25047361|3","8|0001114433112244322222443222554735555547355555773665557735555777|13506427|3","8|3316660733166207333662273556677735564477555667775566677756677777|62504137|3","8|4203331142033331422353364422536644455566445556664476666644776666|27150463|3","8|0000000100000001000022213333222433332244532224445722266457226664|37426051|3","8|1000002211110022111002223300062453300664533606645766666657766666|53617042|3","8|2000055522441155224445552444375524443755247777556444775566477775|35142706|4","8|1111000011111000411111024333110244333222443335226737352267772222|64731502|3","8|4222200044222100442221004443333044433300744450007466550074445500|75361420|3","8|1122002212222222332554423325544435555544377556647755666477777766|40716352|2","8|0000444400200014222000143333344433336464533366665336666677366666|36247051|3","8|0000222200002221002222114422233742222277455555574555667755555777|17350246|3","8|4444440042222110425533004555336645555666555756667777666677777666|75140263|4","8|1112220011142333111422231114443355544777665666776666667766677777|61574203|4","8|0002211400222114002211443322244466224447662554477677777777777777|25306417|4","8|1110000433112444333224443354444455544646555556665576666657766666|52406371|4","8|2220011132211111332155553311155533445555744555567446666677666666|46203571|4","8|1110000011100030112200331122000311240033116455336667555566677555|60273514|4","8|2220001122202111442225534442455374444555777445557777666677777666|35271640|3","8|5550001355200013542200335444063355466666555666665777766677777777|46372051|3","8|1133300213332222333332443333344433655544366755556677777766777777|60527413|4","8|2200000122000011222000012223341122244411255444162774444622774446|46035172|4","8|0114444200111422333444243355444433356444733565557755655577755555|03615742|4","8|1440003314222233142223331442536344555566775566667777666677776666|50471362|4","8|0000255103222551334425553344444533444445334444556347475563477777|27413605|4","8|1111002211122222444332224445333245555555555757565777575677777755|51640273|4","8|1133000011333322444432264444333654555666555555665775556677755666|50641372|4","8|0001111122013313224433132444333344444333546443335466773744677777|26174035|4","8|3330012233330122333352223333555533445555633457756674777767777777|35702416|4","8|1120000015220330555233335555433655574666557766665776676677777766|50364172|3","8|2220011322211113522433335554444355664447555666675666667755566677|35174026|4","8|1333330012223333222244352224443524445555444455576655557755555777|70362415|4","8|2220000022202011222221134222211344244413444445556444777564447777|36271504|4","8|2222000322241133222433332224333324444433447555334777766347777766|64071352|4","8|0000011211111112111112223314222233344222355442223756666237556666|35704261|3","8|1100000211322222133332241335444415354444755566447556664475564444|41627350|4","8|3330002233110022333002223335522243355222463555524655557755555557|53620417|4","8|0000000000100333111133321177333255777344557774445557766457777744|02746153|4","8|0001000000110222000000220003572466635774666757746667777766677777|02637415|4","8|1222200011222333442233634423356354555566555555567755556677755666|50371462|3","8|4440001144330111443302254333355546665557666655576666555766666777|37520416|4","8|0000013322000113222111331111111355444443566444335664644477666666|36275041|4","8|1111110033311110333311123333111243333622435366627756666677766666|64730251|4","8|4411110044111120441111224444133244445555444755554647777566777775|62750413|4","8|2200011122201111422000134244400344455555666665556666657766666577|24170536|4","8|0002221100002111330220113400001134440011344465573444677733447777|15302647|4","8|2211100022122044222244443333445573344455733664557776655577665555|62035741|4","8|1110022211153322155533221555334255553347555553376533337766667777|31746205|4","8|2211100322123333222233662223336624223366445566665557766677777666|62051374|4","8|0000011100011111000112110444423304644555666444556666475566677775|03571624|3","8|1111110011131120333311205337712455377444577766667776666677666666|74625031|4","8|2000111122201111222211112244111322244613225546664444446644774666|15074263|4","8|0011112203311422333444223333445533444555337755756777757567777775|13624705|4","8|2011133320113333211113336444444364444443664444556664777566667755|13074625|4","8|2002111122223331772233447733334457336346577666665776666677776666|17246053|4","8|2222400122224411626543316665433366654373665544736655547766577777|57164203|4","8|0000000033300001322201113333444635444646754446667774446677766666|57304162|4","8|0000000011100000111240001332400033364444663644556666755566777555|60315724|4","8|1111100344111103441222334422523674455556774566667746666677777777|52461370|4","8|0033311123331114233511143335544466554444666555446666557766655777|14027536|3","8|2222110022221110242331334433333344477336474775567747775677777755|64031572|4","8|2211110021111110211413334444155344655555466655574666677766666777|63071425|4","8|1133004451132244513332245113344451553444555444445557746455776664|41537062|4","8|2200000622113306222333662433336654533366555577667777766677777666|62051374|4","8|0001122200113322500003225504332655544446555777465557776655577777|02753164|4","8|1100000011100000241103332411005344665557666655777766657777777777|42071536|4","8|0000003310000033110223331111333344113355441666574446665744666667|20351647|4","8|0000002211002222310222223000222233004222744445557744466577777655|31604752|4","8|1111000022111100222110002223110022635114226655542766544477775555|64137520|4","8|1111200031552222335555223355522233554424535554445555444677774466|51604273|3","8|0011111244111112344415123445555534445555366475556664755566777555|15703624|4","8|2220011122222111332222113344441157774661577444617744666177746611|37514062|4","8|4111000044111100244113002441133344441366555443665576333655766666|64053172|4","8|1111110015551122551111225113332251444362577666667776666677766666|64752031|4","8|1111110011224430222554332255544325554444655577446655774466777744|60275314|4","8|1111003312110033222222334222333544422335746225557766555575555555|52461730|4","8|3301222230011222333122223331226233342262355446623344667233446677|24603157|4","8|1111220011111220111132204443333044335300445555664444477644447777|61530274|4","8|2220000022221113222233335223333352224333555544446574444467774444|75164203|4","8|0033322211133222143352264433555644355666433755664337556644477566|02631574|3","8|2000001122211115244413154444135544444557666445576644447766777777|24053617|4","8|3331110233331102333412223334444433333444665554546665555766677777|64715203|4","8|0000011100000111022011443221114433611164356611645566666766666677|35207146|4","8|2220011122404111224441132244433322444433655444436666443367773333|46175203|4","8|0333331100331112033114426633744467777544677755446667555477777774|05726413|4","8|2200001122003331222233312222343322244433556644337566443376664433|57264130|4","8|3300000033202001332220013322550044455555445555564455566677555566|57302461|4","8|1120000311200003112221335111111355554443555557765555776655557776|30275164|4","8|4111110044441120444551224455333364553533677555736777557367777777|64751302|4","8|1100000011120040111222431114444311144444644445576665455755555577|20473516|3","8|0000001320011113240111132441113354441113557466635576663357766666|46073152|4","8|3332200133322111333424453434444534444445366466557666655677666666|57402631|4","8|0000001120003013244033334400663344466633446665557466665577666666|46072531|4","8|0000011100041111202413332224433322544433775664337777643377773333|36075241|4","8|1100002210030002111303221443333244443332444435524444555677444566|30642571|4","8|1100022211022222111122223111244433312454333323556663337566633375|31405726|4","8|0000011102000133022031332224333322444355224433574446677744447777|05142637|4","8|3311044433110244331102443551114435555114555554445556544455665577|42507136|4","8|0000111100211111222133112221311145333333455773334777666677777766|36140275|4","8|0000011133000111330022113003321133333314555333447555366677553366|36407251|3","8|1112200011112222111122221112222314422333445556664477556644766666|50471362|4","8|1111200231322222333334223443444534444455344777753666775536777777|51603724|4","8|1111000033111000331110203331102433300024353360043566607435667774|42607135|4","8|1100000011222220332225553222225477775254776755557766656677766666|51307462|4","8|2221100022231100222330062223304644444446554446465546666655477666|75142063|4","8|0000111100111111333122113332222233362444337655773376677733777777|02417536|4","8|0000111300011113220113334447155374775555777775557776666577777555|35071642|4","8|0001113320011333202111332022333322245333624455736445557364455773|14273506|4","8|1100033310003333142033331422355344445553455557554556577744467777|40271635|4","8|3222110032224144322244443334444455555444666757746667777766677777|75206413|4","8|0000001132000011322000113300554133305441333554443335774633557766|16205374|4","8|1100000011111000111100221143222241433222444665224466657266666672|41730526|4","8|4441000044411000422111004233110044666000446660506666675066666777|74130625|4","8|4442200044221110444223304445253345555553755566637756666677566666|75360241|4","8|0000000000000100254011102541133355441133555566335566633677766666|75063142|4","8|0000111522301155243333552433555544336555463366556666666566666775|25031746|4","8|1100000611344226113442661334466613544666115546661175466611774666|60514273|4","8|0000011100011151200111552433311524335555244777752667777777777777|35041726|4","8|1111200312112233222222334222333344443433574444335744463377777663|62473051|4","8|3300011133333111332233315444363154433661577666667777666677776666|47362051|3","8|3002222133022221330222223333452233444556777755667777766677777776|17502463|4","8|2211110022111113221111332223334322235343226653336666777766677777|72036415|4","8|3333200133222111335522223335442433354444333554546375555467777555|57416302|4","8|2100000021114444233144442231444472554444755556647577566477775664|53027461|4","8|1111000015533330155333421553334255533644575566665755566677766666|40736251|4","8|1111100255511002553100225531002455510024555666665776666657766666|53627041|4","8|1112000012222220112222203332200033444000334655003366755577777755|70613524|4","8|0000000251100002513022225333332255333422555664225556662255776666|61735042|4","8|1111110011111122334411423441144434444444336555553365777533677777|61703524|4","8|1112220011112223111222331111446351174663577746667777767677777776|61374052|3","8|2221000022211100425133334253333345553366555333667756633677776666|64150273|4","8|0000001100020011000240113002411134044411344447516644775766667777|27304615|4","8|0001111201112222011122225533337755344477566666775666767766667777|13624057|4","8|0000033102000331020033110233344122353444255544445556667755557777|07135246|4","8|1111110011112202111552223311552233315542335555447555666475555666|73516240|4","8|1100000211113002111133324113322244444225444455256444755564447555|62731504|4","8|2222000022221100262445036624450366444555664775556677777767777777|64072513|4","8|3331100022331110423330004233355544366555663665556666655566677555|75130624|4","8|3311110033111102331311023333112233555442535666425556444477666644|64725031|4","8|1112220011112233111222231111522314665533146655576666667766666777|60371425|3","9|111110004111122204111122224131222224335522444335555444333355644333556667388556677|504173682|2","9|100000000113330000333000020333000222433333627455586677558886777588866777588887777|617203584|2","9|111002222111122222122222222111112322555644377566688887666688877668888777668888888|318640275|2","9|200000001200000101222000111222000113644470133666675573688877777887777777887777777|462835071|2","9|111100022300100222300002222335002222335522224666555244688555244668774444888744444|637185042|3","9|000000000000000001200000111222233551444333555476735555476775555477775888777555588|380516247|2","9|100000000100000000113002200113344255844444255864477225866777255866777755886777755|706358241|3","9|200116677224166677224336677244336657244366657243366657443666667443666677448888877|130427586|2","9|000000000200000001220111111222211311422333333445586666445586666477586666478886666|581603724|3","9|000422211004422221004442223054444233054444463554444663555466663576666663776666883|285730416|2","9|111000000115000222155302222555333222555333224685573224688773224887773244888777444|617583042|3","9|222111100222111133552444433555444434555464444855466666887466666887766666877666666|842751630|3","9|000000011001111112001111122003322222043332222443622225476668285477768285477888888|057318426|3","9|111110000557110222557733222557773444557776464557766668777766668777888888778888888|637581402|3","9|300000111303322211333222222333322222433332222443332555666555577866555557886677777|475306281|3","9|555500122555551122335554442333554447333554747355557777385667777388866777388887777|468051372|3","9|000004444000004414220034411223334415233344455223344555223665555223665577226668877|170246385|3","9|112222200162222220663332224663664444666668444665588847665888847655888847655888888|705263184|3","9|111222200112222222111222222131155222333355224735555444777556444777756444777788444|706183524|3","9|422003311442233331444233337443333777444635777446635577446666677666666777688886677|483506271|2","9|001111222001111122044111222034111122834451666834455666884755666887776666888777777|068135742|3","9|002221111022211111022222211222223111552233414555334444655544447655844477688884477|163582074|3","9|222223300211223330222222233222222333277833344557886444777886666777788666777788666|713680524|3","9|000000000001002000001112263011122663044112663004155663404456666444477666888887777|026814753|3","9|200001114222555114255555344255555344556666444755866444758866444778866644788866664|470682513|3","9|111112200111222224112244224132244424132244444335244466355744666555776688555766668|703152648|3","9|211111003221331333222433333244443336445555336455575336557777666577777686577777686|620513847|3","9|111110000222111003222110003222110003424410063444566666455556666457556666777886666|751803624|3","9|222000001222300001222330444223333444222333447555555447555566777555557777555558887|380261475|3","9|002223311044223331042222235442422235444422535444425555644455555666667557666887777|184726053|2","9|111111000111111000111000020333334422333444442355444442655544772655547777555777788|637142058|3","9|111113300221133335421333335423333335446336555886666656886666666886666776888677776|831507462|3","9|300001222330011112331111442311154444555554444765555444766655544776665544778885544|268075314|3","9|222000011222200113422220333422220333444225533445255533445555633447558666777778666|371804625|4","9|002221113402222313402225333444225533444555636455556666455888666475558666475588666|073824615|4","9|111111000111511110221531110555533110645533333646557737666587777888888878888888888|860514273|4","9|000111111033344122033342222053444444554444444566444444566647774566777777556668877|168240375|4","9|000000011000000011220221111322222211322224461337755466777788886778888888788888888|273064815|4","9|000111111001134222001134255011334255000044455000066555000066555800666775886666755|026358471|3","9|222163000222163333222663333444466838444446888544446888544666877544666887544668877|631720485|2","9|200001115200111555220011155744033155744661155746661555746661655766666655776688885|351428607|4","9|122220000132222500332255500332555504355556664555576668557778868777778888777788888|503182746|3","9|110003222111033222110033222111033322441055333411055333888085663788085663788885633|428615703|3","9|220011111222033133224443333224433663244443366225553666225588886225788888222788888|260514837|4","9|111110033111111113221133333255133444255113488255553468555556668755558888755558888|531462708|4","9|222223330222113300244333355444433555444435555446338855446688855776688858788888888|840527316|4","9|000000000110000000111000002113000622133335644733355664778555664788555566778885555|518274603|4","9|022211333022221133002222133602222133666224133656444333556646337556646337888666677|064751382|3","9|100002222110000222100000022110303222550333342655844444668884444888777777888877777|418572063|3","9|330011444333114442333554442385544444885547444885577777888577766888887776888888776|248063751|2","9|111120004511522334511522334555572344555577764885577664885577666888777777888877777|514682730|3","9|200011111200333331222333431255334444253344444554444444555844644755888644755888666|382471605|3","9|001222222111122222442222333442223353466725555666777555866677555866877575888887777|135806274|3","9|111000022161444422661444332666444333664444533666555555666665555666667778667777788|308624157|3","9|500002311500022311500223311500033444555564484757566888777566888777556688777788888|273581406|4","9|222111000222211070223337070555367777445367777555666777556667777666688777666688877|751302486|3","9|000111555002133555022133555024133335224333775822333775866666777888687777888887777|031628574|3","9|002222333000021113666624443666644443555644433585648433888688837888888877888888888|164850372|4","9|001111222333312222333334442433444455444444556774855566774886666777886666777888866|048135726|4","9|100000002111002222111000222331002222333302224536300444566600744566677748556677788|426180357|3","9|122222000122222203422444443444444443774444455777746655777766855777768888777778888|602837415|4","9|220000111220501111250503314255503614555500664885706666888777766888877777888887777|360582741|4","9|333002111333022221333222222332222222333342444335544444366888474888884477888887777|485063172|4","9|111100000111111000441100002544333002554473302556777000566777007666777707886677777|748530261|3","9|000000001000000011000200333665244443665447777665477777666877777688877777888877777|573842061|4","9|000000004331000004351502244355555244655555448655555888665588778655888788888888888|425073168|3","9|300211111302211116322111666333444666554444666555554688555776688555776688557766888|172053648|3","9|200233311202223311222243316222444336752444666752886666758866666778866666777886666|283751604|4","9|000000000041110022441110022444110322554433322555433222556472222586677222586662222|748630251|4","9|777744402774441102774433522774433552744444552774666555776666655777666858777888888|758416203|3","9|600222111622222213666233333666444433644444435664444555864444457844847757888877777|273846150|4","9|000000002010000002010003322010003332418055332448855336488885376887777777888877777|317504862|4","9|001111111011111133002221333005553337455553337446555377846655577888677777888777777|164705382|4","9|400221111444222331444232333444433333444444433455543333455553366458577776488888886|183502746|4","9|444100222444100222443155255473555555477555556775555566775575568777778888778888888|536204718|4","9|111000000111220030111123030111223333141423333444426655444446455484444475888888775|304618572|4","9|000011111001111111000322211330333611333333614533333664556666664856666766886666766|275380461|4","9|000666311220666331220666333426666335426885535666885555666688577666885577888888887|281605374|4","9|111115000515115022515555322555533324556666624555566677558667777588877887588888888|617480352|4","9|000002211000002111000022113002221113002421133006445333066445577064448577668888777|064835172|3","9|330001122331111122335554424355544444866554447886654747886667777886877777888887777|357064281|4","9|110002222111022222310022222330002224533444444533334744533377766533337768553377768|426130758|4","9|000000111032220161332446166322446666774455666775555666788888666778888666777888866|482035716|3","9|001111333221111333424431133444433333444433333464444335666668555777768555777778855|051738426|4","9|111440022166444022116444222666433222666466555686666585886666785886677785888888888|607538241|4","9|555111000555111100553111002553336022555766448555766648887768688887788888888888888|758361420|3","9|333330001322320211322220224333222224322255544522555554555556564575766666777788888|682073514|4","9|444444011443332001443332222443333256483633556886666556886666666866677776888887777|685307241|4","9|440000000444030001423333511423635511446666555886666555886666555886666677888666667|581406372|4","9|111111002151577022555577222553777422553574442555574642887776648888878888888888888|708253641|3","9|244111000224411100244451103224455533444455533445555333555553363557577366557778886|640813725|4","9|222220011222233115242333555442345555444445555477445555777466555777776555777778855|570318426|4","9|033333331044433311044223333444333335444433355444433555444555566778858566778888666|073526814|4","9|111100000111111220551133320555333322455333322455533322665555332666655577688655577|647503182|4","9|666111100661111102611111142663111142663155445668855555668875555688877775688888877|738264051|4","9|400111222443361222453366282455336688445576688555776668777766688777767668777777888|158402637|4","9|431111120433311120433311122443333552444363552444665577444666677466666777888877777|847205361|4","9|111100000111110200111112200861132200866532204865552204866657222887777222887772222|726483150|4","9|000144444501144444522111444551133444555536464555336666555556666557776666557778866|031582746|4","9|111110000111113300122133440552133344555555346775755566777777766777777768777777888|531472806|3","9|111111000411131000433331220433355500443555000448555000748556600748666000888666000|857314602|4","9|333330000633300021633300221663557744666557744655577444688777474888877774888877777|586273041|4","9|110002222111000222114442222311442252334444252666554555666655555866665575886555777|426058371|4","9|335222000335522011335422116355446666555646666555666666555667776888888877888888887|685041372|4","9|113330000111133000111333222113332222333444445333644445333644455377644448777444488|506248317|4","9|000000000117000022317000002377550022377550444777755566887777566887777776888877766|318064752|4","9|330012222332012222332222242533624444556664444556664444555566844557768844557788844|248170536|4","9|111111000133331222133333322633333322633335224633755244666755555666777775667778875|607284135|4","9|111111000111111100222333110444333330477355300777755000776655500777885500778888000|862705314|4","9|111000022111012022111112222133322222433322222445336222445666662555767666555777888|416302758|3","9|333302211333602211336622441736662441733664455766666685777666888777778888788888888|475168302|4","9|255500001225500111225770114255773344555578444555578444555578464577778464778888864|460582713|4","9|443330033444333331443333221443333822443558822443558866777788866777778888777788888|586203714|4","9|000000000001100000011112888001332888043333888443366558466667788666667788688888888|025317468|4","9|530002222533331112533333122533333224555333444555553464555533464557736666588766666|258460731|4","9|111220044711124444711224433711244433741244433744444455777848666877888886888888866|513748620|4","9|221111300222133340222233344222234344777334444777777845766668885777677888777778888|731468205|4","9|000011111000222111002222122053222224553222244555222444555822446788886666788888666|364271805|4","9|333332000333332011333322011633332211633322244666555774866777777888887777888877777|684273150|4","9|111112000112122200122122200122222203422222233444525233845555566855757777888777777|614803752|3","9|000000001220000061200004466220444336222244886225748886555748866557777886777788886|180642735|4","9|311111400331244444333224444355554444555544464555545464555555664858777666888776666|824063751|4","9|111111100222311110332311140333333140333444440665544440866644400886644447888644447|752463180|4","9|111000000111110000114444022644455335664655555666665555666665555676655558777655588|408625317|4","9|111000022411100002444400032444466332447466533447768555777768885777788888777778888|318607425|4","9|000000000220000110222200511442335551462755555662777775668777777688887877688888877|362408175|4","9|122222000133322222833333223884443333844444335844444455886664477866777777888777777|607538241|4","9|122200000122224444882224444888224433888824443777844455788846666777888866788888866|402758613|4","9|111100000111100220111110022311122224331122224355624444355668844778888444777788444|637082415|4","9|000011111000013111002223111222333333222333344222225444222555446725585866775888866|162475803|3","9|422002213422202213444222213445522223445555525777755555787788666787888886788888888|375814602|4","9|222000001222000101222230111222333131624333331664433355664733355867773335867773335|683527140|4","9|000000011000000001220303311220333315422233355422655555442657555444757555444777788|281406357|4","9|211110000211111110222111110233311150433361150433365555433365555443366575488666777|851306472|4","9|000000004110002204133044204535564444555566484555564488555566888777588888755558888|406183527|4","9|110000002311000002330000702330040777330447777354467777556667777666777777666667887|628041357|4","9|111000028111122228133222888113332288533334488535334888555357886555557886555557888|314260857|4","9|000000000001100002000111332001133333001453333606455333666558838666777888666788888|028635147|4","9|444411000433311112433331112443331155444661555664461155666665555676665855777778888|648207315|4","9|220001114222031114233333144233333344222333444223333445822633455822666677888666667|250468371|3","9|000000111000200001000200211222222233244423333554446333554646663774666668777666888|483720516|4","9|111111100444113322443113332743333333747753336777753666887776666887777766888877776|738514620|4","9|000002211000322221330322222333322244333332244655332244688732444688777444688777777|486372051|4","9|333300011333300211333333216553344466553646666655666666666667767666887777888887777|586241370|4","9|310002222313322222333332448333222448333344468553344468557744868777788888777888888|415260738|4","9|000222211032222211032222266332225266344225666332255666335225666355555877355558887|173024685|4","9|000011177020211777322217777322615577344611557366665557888668577888868777888888877|153027486|4","9|111100111111111111213331111223333333223533344555555344555566344558776334888777333|470682531|4","9|222111100241133105244333355444344555444444455444466555446665578666865878666888888|820316475|4","9|000002222110222222133323444133333444335334444635555848633337888677777778777777888|314275068|4","9|000003111000033315022331115024333335224335555222338558666888888677788888777888888|471526038|4","9|000001112001111222001112224300112224330011144333351147663355447663355747663887777|257084163|4","9|222000011222210111224111133224111333554446333577466333774463333777668833776668333|681730425|4","9|000000000001114000011114002033314022333344525333344555333446685733448688733338888|138247506|4","9|600222111660222231644442333644422333655444433665777783667777888777788888777888888|185742036|4","9|222211000227211113277881333777881343757886344755586666755586666777588666778886666|740682513|4","9|330000111330201111330221111333324411663335444677755544667755444867744444877777777|574286130|4","9|111122000111112220112222220344224400334444400634445500636445550666445587666645887|714035286|4","9|222211000222211400222444433252444433554444433554544663755556688755556688555555668|642731508|4","9|000000001000000001000000201333402211444422211444445251466885551778885551888885551|586137204|3","9|000000002110000022130000022135000042335055444355554466377556668777555668775555668|407163528|4","9|331000022311110022331110042331110042331114444335114646335555666335877666338886666|418062753|4","9|111110000441355002441355052444355555433355666445555668777577868777577868777777888|528304716|4","9|111110055144113355241133555244135555244445855748888885788886855778686888766666888|630428517|4","9|000003333110000333114223333444455533444666555488665555488865577888885878888888888|203816475|4","9|000055555003016655223016655733116665774444665744446655777777668777777888777778888|140258637|4","9|330002211333322221333222224333222244633444224655444444667448888777788888777888888|486152037|4","9|222201111222202111222222211444222311444253311444555511666555111776558111776558881|483615207|4","9|311111110313111000333111222335555444335555455365555555366655555766665588776688888|837164205|4","9|000000033001003333011133322011133333011433355071433885071663888071688888088888888|027538416|3","9|000000111000000211033332211443322551444855551444855555667888555767855555777885555|586317024|4","9|322220001332221111322222216332222216334445116734555166777778868777777888777777888|583024716|4","9|000001111000402111344442551334455551664445551664455557664444887644448877644448888|375024186|4","9|111110000131116600133366002113666042177666444777765488777665888777788888777888888|608275314|4","9|220000111200011111202111111222211143555444443655574443668577447668774447668777777|570863142|4","9|000000002110000002110333322133333222135334222135444462155556662115588677115588888|307152684|4","9|112220000111233330122233330444443370446655377666665387688668887688888887688888888|702615384|4","9|442220000442221111442322221443325111445555551644555887666558887888888887888888888|574203186|4","9|110022244110222244111222224137722444137777747335777777355886777353386777333388777|306172584|4","9|000222222402222231442445531444455533444445555444555555644555577665555777888885777|182735064|3","10|1111500222155150222233555555253555555555359999994455599699485559969888779998888879999888887999999988|6380925174|3","10|2222333300222113335042333335554433373555446337775584666777758486777777888899777788888999778899999999|8416093725|2","10|1111100002111114020211311402223133440242333444424233554444445555664444557566444477796644847799966688|7190635284|3","10|1111111000111111110011110000023310000042366888074236885597773688899777368899777799989997779999999997|7290841635|3","10|2222222001322222240132255444003555544400555554444465555574446655777444665577774866655555886555559988|7920531486|2","10|3333313022333311302233333333323555577777355777664455977776645597776666999778866699997888869999788886|7490816352|3","10|4665503311446550033144652223314665522333446652233366655233336868522777888882227788888889978888889977|5947130826|3","10|0000022221000222222103022226228344444627854446662785544666678888896667888999697788899969978888899997|3951426807|3","10|1111104444771110444471122224447773344444777735466477795566647779956866799995688899999868889999988888|5263948071|3","10|1111222000111222220011122244441352224446535224477655554477765954444776595444777859555777885997777888|7041539682|2","10|2223311100223333111023333341113333444111333444411155333441167773391116777999188677999998867999999999|8603519274|3","10|0000000000000000001000222222113222222222332224445533222244553326244555366687795566688799556666999995|1820593647|3","10|0033222222000335221163333552446553555444655555554468855554446885577799888887999988888999998888899999|1973840526|3","10|0000011114030301122433339552447739995544779999544679999554567799885556979988855599998888889999988888|3572869140|3","10|5555110000555110000455511020045533332004553330000455776666665577666668757666699877769999887777799999|7362914085|3","10|0000000021030000222103344222553334442225334444222533474422553447776666344777886677777788667777998888|1950286374|3","10|0000000011022222000122222220334222222333444222225544422222554446225555479685555577998555557998888555|6957083142|3","10|0002211111442221233144422222335544222233554442226355552222635555222666555579966655757966987777799998|1538207496|3","10|5551120066355152066635555266663555554666337555466697775566669777756686997777888897778888889999888888|7350649281|4","10|1111110000522111133055221113005444433300545443330055544333305554444336555477336685577777668997777777|8637419502|2","10|0000011111000011111200001122220110122223011114233306444445556644444777666494997768949499778899999977|2469570813|3","10|3333111000333311110032233111003243345111444344511144444559964444759966777475599877777799987777779999|7413058296|4","10|0000000221000000221100000022210300222241733022244477377624557777664444777776484477777888449977778444|3861794250|3","10|0011111111011311112133131112223333311222433331122543333115554447796655444779965547777795584447799888|1472086395|4","10|0000000011000000011100000111220030112222063331442206334444526666555552666755555268778855528888899952|4792680315|3","10|0000000001000004001122020400003222245500333224455533333445553338444655888887765588988888558899988888|2830697514|4","10|1111110022441444402244444433324446444333499664463399996666559999666655799966665579988666559999886665|6297584031|3","10|2200311111222331111425233344445553344444533344444455333644445556666884756688884475588888447759998884|3824916075|3","10|4440033321444403332144000032224446333222444666325244666652524668875555468887755946888877794688777799|3974061528|3","10|1122220055111222205511111220551333222055333322555433352255443335555644375555666677955588887999988888|6052937184|3","10|0002225511000222511103022254410333555444335558888433555588846335955888677999988899999998889999999998|1753940286|3","10|0000000000000010101100401111124440113332774441333275548863337777866333978888883398888888339998888883|8697425130|3","10|1111000444111100744422111774442331777444631155747463155577776655557797688888799768889899979999999999|6302741958|3","10|2211111300222111333322221333332222111333422213333344226555354466666555446776655544479985584447998888|8317062495|3","10|1111100099111110022911111112293111111229344115999933377599963377779996337779998833779999883333999988|6170259384|3","10|1110004443111204444311224444436665444443666544944466654497746668899777888899997788888997778888999999|5029731846|3","10|4022221155402222215542263333554266333755446636877566666687756666888777666668877799968888889999988888|1725093864|3","10|1111100000141111000014411122001443312200444333320046433550004666355550477665555577777588857997778888|9574063182|3","10|1333300000111333002255533344425555333444555993344759999837776669983777699998887769999988886999999888|5194702863|3","10|1111000000221113330022114443302411444430244444440055547744405557744446559777446685977766668599776666|7418629503|2","10|0000111113002000111302233333330044666633044466665504444465550446666555447666665577766666687666699998|0618374295|4","10|0000411111332041116132244446663244444667224555467722555556772855556677885595677788559997978859999997|3520647918|4","10|1110000033111100303322111033332010009993400000779940665587994665588799668888879966888988996688899999|6319052748|3","10|0000000003000000010302220011332222051535222445553522244555552226655558227775598822277999982227999999|0718364295|3","10|5553000122553331111255533333125553333344555533344455553366445333366446573366666677396999867999998888|4693705182|3","10|4415550022411500002243355566224335556666444555566674556666667777799666777779966677779986687779998888|6182037495|3","10|1100222777110222227712222444473222444777366554447766655547776665777797665578879766555889995555588999|3140752968|3","10|0000000000440000001144330002114433303222544333332253333336225586636662988866667798886666689988888888|5974206831|3","10|1133002222133004222233304422223355422266335444446639554466669954444666995554476699558487669995888866|5081639742|3","10|2222211300222221333044222333336427755333642755553366775555356677575555667777555566777555586997788888|8537160492|3","10|2200113344223313334422333333442233344344223334444422233644452288866665228886777728888777778888997777|2403796815|4","10|1111100000111110000010000020001004022333194462225399466677539996777777889997797789999979778999999997|7169283504|4","10|1120000333112005033344200553334440055335444455555586555575778668857777888877777788888777778888899777|5028371946|3","10|3333330000313333300011333322004433333000444333300046483335056648739555864877955588887995558889999555|8174290536|4","10|1111100000111111000012211100032221100333626600553466665555749966655777996965777799999978879999999877|5317942680|3","10|2221110000222111110022221111103322221666444226666644555669664458889969775558999975558899997555999999|9630248157|4","10|3322200000333322011133332201113335524146333555414635555544465555574466557777666657777766687779999888|5740618293|4","10|0001111333201111333320444444330044444433500644444455664444445666668848556667788855777788885599778888|2509714683|3","10|2220011111222111111122224431112224443311224444355122244445552222225556277778999677788889667778889999|3506279148|4","10|3344442000333444220133342226615344446666555444466755544446675858886667585888667758888777775588899777|7941306825|3","10|0022222221000222221177744222237744422223777744222277766555557776885955977888895599988999559999999995|0869573142|3","10|0000011111000011111100000012225504433322566644333255666837229668887777968877777798887777779988877777|4697502831|3","10|1110000000111100333321100003332440000333444533333344555333334455555366447555556847755555584999995588|6307148295|4","10|2000066633244011563322411556634444555663774755566677775556668777777866887788889688888889998888999999|1409268357|4","10|4111222000441122220044433322004333333222443337777244433777756463377775666377998866667799886777799988|7263190485|4","10|7777500111777755113177755521337745552333744555233377755333337775596633877789999987888999998888999999|5968137204|4","10|0000000222000110002200033002220003333222005343322255544322229966442227999662227799999988779999888777|5386402971|3","10|3312222240311122244033332222443333322224333322224433355666663375556666337755666633777778863777799986|9140836275|3","10|1111110000111111220011112220001112222203446275525346627552536662755553667775555377778555557778899555|7359180246|4","10|3321110006322221006633244440663344444066335466466635546666669977766688999976688899999988889999988888|8520617493|3","10|0000000111000000111244000011124400511333440555115366657555536666755553866677555386666773338877777799|3697152408|4","10|0000000000000000110000001112203330111422633514442263655554426665888422667558882269788882229999888888|9681740253|4","10|2200000011222040411423334441443334444446555577746655777799665778879666888877999988887999998889999999|4802719536|4","10|2222000011222220000122223300552223330005423333300544433670554444467779888846977988888999998888899999|4913085726|4","10|3311115220331555522033355555223355666626355555644635555566667775556666799558888879958888887999988888|9281746053|4","10|1100000000111110000211111110021333111022133344166613444555663335556666333777666633387777798888879999|2091468537|4","10|1111110000111133330011111333021113133002111333422211556644421175564444177786644477878864448888886699|7093625148|4","10|0022221116022252216622255556663222255666322255544622855554668285555466888857776688887799668888889666|1720849536|4","10|2111110000222211333322243333332244433333222444333324444453336464445733666669977766999988976699999999|8415360972|4","10|1111000002551140033255514403325555544333555564443355556666335556666699555867777958586777798888677799|4297503618|3","10|1111111000111111110011112233001112233333544423333356642333335566633333776866883379988883337998888888|9758304162|3","10|1111111000111111111022111111002222214435222744443577274444556727444455677744444566678449556888889955|7318590246|4","10|0001113333020111133302001333330441133633554444363355477666669577768886959978888895977888889999888888|2618509473|4","10|0021111111222433333124444433334444443356444555555644555755564447776666449777766649977788664499888888|1906248573|4","10|1333333200111133320011333332221199333322499333322244997732254449766555888977999988999999998899999999|8275096413|4","10|3300022225331102222533322242253332444425333244442566624444556666644445677444445577749444487774994488|4270683195|4","10|4411113330441555332044115333224445553333444555533766685577776888859977688888977768888899996888899999|9286140735|4","10|1111000000111110000011111002226111103324666660555476666055557666665855776666885597777888859777788888|4286973150|4","10|0000001111000011121100301122224433312222444333222254446222225566622222566668277256668888779966888777|5974203861|4","10|0011111122011111112200111122223011112222334115552234466655523446665752366667772239968877729999887777|1690284753|3","10|3311100000333311000033331002253333440055333444400566344444556664444455666444555786669499778666999777|6471382905|4","10|2222000001222222220142222222214422233331442223555544444355556444555557688455557768855559996688855999|4935160827|4","10|2222111100222111000022221333442231133344223333344422338864557778866955777788999977778899997777789999|8302795146|4","10|0022222221000002221100552222213005222244333555544437755544667755556666777757666677777776689997778888|1850746392|4","10|5500111122555003212255333322225554433333555444636355544466635544666669754666666977766866697776688999|2796314058|4","10|1111112005111111205533112222553341125555444414455544441445554664445555966667785596666668659666666666|8461392570|4","10|0003311111220033144162333314446333533444633355444465555545546567555554666775555566777855557777785999|2916840357|4","10|3441122200334122222233442424263444442466333444446633554744669339874766999987777799998999999999999999|8360529741|4","10|2003111111222333355122333355442666335554266633554466633555557766655555799995558879955588887799555888|2915864073|4","10|7770011111722203313375523333347553333344757333664475733364447773336664777933644499998866649988866666|4736918250|3","10|5555113300555111300255513330325555333334556634444455666464448666666444868667666688866777998886667999|8394602517|4","10|4411133300411113330041444332204444633322444466355244666655884467666888447766666844999666684499999968|8175064293|4","10|2222200001222330030132233333343233355554333355584433555558843555565888377776888833779989883399999998|7920835164|4","10|5000211133522224411355244443335554448883555448888875444688887566668888776668889896666888999999999999|3729415068|4","10|3322000000332000111033222226663332472666335447766655557777765555777666577777788657777778995555777779|4620318579|4","10|4111100033412220333344425533334445555363444885556684488556668877896699877889999988888999998888999999|6139057248|4","10|1100002222311110000231144442223514444466555444866655588486665588888996778888889978888888897788888899|5370429168|4","10|1111100000113310002011335550243333354444363335444466333554448633777777888377777788887977778888797777|7083961425|4","10|2211000001222111001122221111112333111111333111114633335114463333555766833335777688333579768333333976|5302849617|4","10|1111122200111111220061111322206611132200664133320066463355006666355000666737500068677770008888799000|9485270316|4","10|0022222311022222233104422233330444222233564442222356447723335666777773555777977358899997775889999999|1958403726|4","10|2200000111222202001122220221117442222331774222235177688228517766882851779888281177988828117998888888|6957283041|4","10|2220001111222011113322403333352240633555444663355544666375956666677999886777999989999999999999999999|4716293508|4","10|2222220011222222211322244444332222445333277445553877745555586677555588977888888899888888889999888888|6819470253|4","10|1111770000144477203014447723331444777553446677775544967777559996677775989997777998899777998889999999|7069183524|4","10|0116662222041163322284466333328846665333884666533388888655558886665555888886657788888865578889995555|0397264815|4","10|3000000011330440011133044221113334462111444456211144455661114444556111774466666677778666697777866699|7952036148|4","10|2220033511422233355144222335554444633555444466335544466665594477666699477666688977766688897788888999|3925074168|4","10|5222222200522222311355222233335524223333554446633375574666687777466688777446888877778888897778888999|9726315048|4","10|3000111111302222221433324222443333444444333444444435333444445555564644555766669455778686945577888999|2850417369|3","10|2221100000222111000022222100003342211000334221111533322655553336666665339666667599988677779999667777|7530296841|4","10|2200001111220011133342003333334440336363440056636344555566664477566886447766888699788888889998888888|4617059382|4","10|0000000222100000022210000022231100002443110055243311005577669955577766899597776688999777669999977777|2069748513|4","10|3333100222333311222266333333246663334444666553444466555544446655555848665775588866997577889999777888|6485720391|4","10|1111100000414112220041412200004444220003444222005344446200556466660005666676077566887777998888877999|6359180427|4","10|1111110000211111111122111111112211333331253333333425553333448555566444855556574485555557948855555799|6314925708|4","10|1111100000111122222211112122223111112422311155442233355444663388444666333884477688388777998888889999|5240639718|4","10|0000111111203311155522331111554333311115433336115573336618857733366688777366888877666998886666669998|3514097286|4","10|1100022222100032222270033222227033332222703333224277333354427766555544777555554477755588847799588888|4095863172|4","10|0022221111022221111122222211113442111111374449115577444911157744699888777669888877999988887799999988|1750394286|4","10|3333330011777333021173333302117733334411777554441177755884117779588666799988888679998988889999999888|6972538041|4","10|0000002221000222221100000223330045523333444522333344555663334455556383445779688844499999984444999998|1857026394|4","10|0000333211773333321177333332227773344555777744555577766655557778666565777886666578888866558888899955|1973584026|4","10|3333333302311314440231111447723555664777555564477955666667795668677799566887799988887799998887799999|8290514637|4","10|2200000000200022010122222201112222222311244422333354422223775556877777558688777755888777775588887799|5917203648|4","10|3330001111334402211134440222113344429221534422997754444299976664899997688889999768888999996888999999|5861302947|4","10|1111111000213111111022331111102233311100663334440566337477059663777505988875755598887577559885555555|8514792630|4","10|1000000000110000000211110222021313222222333332442253334446775433444667444444477788884997978888449997|4153607928|4","10|0111111222011111112244333122224444332255664444555566464455556666445555668644755566888475556888899555|0794281635|4","10|1122222000111122220011112222201111332000133333400053333444405533364400553366470088966647778899994777|9284605713|4","10|2000000011200000011122002200112222234411222333444152277774445666667444966667744499688877449999987774|7915803642|4","10|9900000011990044401192244440119244555513924455553394488885559644888757968888777799888888779999998888|5829371640|4","10|6666611000666111100266111100026613330022663344002266368777559666877777998887777799888897779999999977|7493581620|4","10|1111122000111332222215332266225583336624558836662458886666668888869996887889999988788889998878899999|7183905246|4","10|3111111100332222211133352222113335522211335554444433555554443365555444366666547789966655578899665555|9751642803|4","10|0000033111020033311122203111112223331111222223114125599334442779666684227999688829996666889999888888|4705816293|4","10|1111112003111111222311111122331411122333144112223354444622335444466333547776663358999666635889666666|8579206413|4","10|4222200111444223113144422333314444333331444433333154444336365444477666544477766894777776689977777668|5736208491|4","10|1000000000103322220043333233334333333333444333333344455533334445558667555555887755555588885555599998|2053147968|4","10|2220000011255500311122500031112550633144556663114485566333448556663344857794444487799444448779944444|7916825304|3","10|2222002211222222221122232222222553233444255333444455666444445766444444576688444477668884447999988844|4975803162|4","10|0000000000000111000201111000224444445322477445532247767555224776777772777777772277797877729999988882|8497063152|4","10|1111113000111113302011113332221111143332114444633215464663221566662222556766622255977682225997888888|8097415362|4","10|4003331111442333131144244333114444333111444433335166644333516666633331768883399177888899998888899999|1926384057|4","10|1111110000222111116622222211662331111166334414416637744455667777888666777778899977778889997777788999|6302579148|4","10|0000000031200000003122000003375500443377588444667758888466775888666777888889979798998997999999999999|2916305748|4","10|0001111119000111111902211111993354114999355444499935554449665555799996557778899957788888895888888899|1720539468|4","10|4111000005411132225541333292554433329955443399995544999955554666895955667789995566688899558888899995|6274091358|4","10|0000000000000002111100022221410003244444333324444477555644447777864444798888844479888844449988888888|7963825041|4","10|4444111100443111126644333222664433333366444333333644455537768885957776888899977988888899998888889999|8352049716|3","10|0000000002022112222202222233330022233355664443335566644375576666637577666863777768888377776998887777|6357280941|4","10|1111110444331110044433111225443355555554333555844433355584463395558646379555866677955888669995588666|6350849172|4","10|1322200000132222000013222200043333222004632222254462222255546655555444699555774499555578489999557888|5042861793|4","10|0000111222011111222244112222224444223322488853322698855556669885555666988587566698888756669988875666|2497068531|4","10|2220001111222011191122000099112220439991244443991157444399165774449966777994999877779999987779999999|4615308297|4","10|1112222200122222333022222235302222223533664422553364485255556668555557688855955768688895996666689999|8036241957|4","10|0000000111300001111130000111123333001112333300441255577444426555744444685577777768899977776699977777|5793620814|4","10|1111000033121100033322611113337266144335766611455576688885557766688555777668855579788855557978888555|7308694251|4","10|0000222211022002111102220211113222222111322222411133224441553226644455399777795899999979989999999988|1720683594|4","10|4444442200144744220014472222031447226333447777665344476666534447776666477778888844978888889998888888|9047186352|4","10|3334441000333441100033334422003353344220535554444055557700005577776000555777600085777760008877999000|9571826304|4","10|2222220011322222111132232111413333221144773332111477752211147775586611798888881879888888889988888888|6842937051|4","10|2000004414220003341422055344442205334444222554444452255446645555776664555777666657777888867777799886|2814906375|4","10|6111100222661332002261133222226663334222663333442266663334557676777445777777777579797777787999999778|5274683091|4","10|3331111100333313311235333332225536333322556666662455666666445666777447555577777785559777778888997777|8472913605|4","10|2222211005222431155522443335552244333555244333335524666735556446673555646697778566699797856669999777|7514290683|4","10|2223333360221133336022233333664443355666444355566644445666664444446666444866667784486866978888889997|9203146857|4","10|0002222111333222221433322324445533332244655373224466577888496557788849777788999977788888997778889999|1864920357|4","10|2222000111222222311144222333334222333333433333535333333553538666655555866977555588999755559999775555|6947082513|4","10|0000000000000000000100040022113344462221534646666653466666667766668886777668888877666888887777799888|3971405286|4","10|0000221111000222221122222222235522222223552224443355524464437555446668795444488879444448889988888888|3849526071|4","10|2222133300222213333322555335332555553533255555554422225955546799995544677998888897999888889999888888|8416970253|4","10|0000000112000000111200000001123440401112334441122233346672553364667225366667788566669888886666999888|1690382574|4","10|0001122222010112222201111222221133222222133444222211444455561444445666111455576681147777968144477999|1352469708|4","10|5500003222551113333255151333325515133433555513444455551444445555166644995776666499887966669999996666|5396817420|4","10|0000000133000000011320001111332400513333245051333344555133334455566633445888773345558999935558899993|2809135746|4","10|0000000000000000112200003111120003344412555533842255556382225559688822575999822277798882227999888222|8693704152|4","10|1133222200113222224431322224443333222444333522444453555444445556644774555677779955566788995556669999|8142603579|4","10|0000000011000000101102303011112233333311253334341155444444115554744666558777477659888747769998877776|6813509742|4","10|0000555555000115511520011111152000431715200443778566666777856666677788666677777869966777886977777778|2705394681|4","10|1110000225111150225533115525553333355555334433555533448557553448857766338885877733338889793888888999|3160259748|4","10|7771110022777711102277411000227744333022774466355277666635527769999955779999995879999999989999999999|6485372091|4","10|5500011111550011111255000411325555444333555554468877555446887555566688799999868899999988889999999998|2497536081|4","10|6663332001666632221166633322226663444244666544224466554444486695488888669977888866998888889999988888|7963520481|4","10|1111111100114471110244477133324447773333454477773365557773336667777773997777777399777887889999888888|8597031462|4","10|5555000000550000000155502203115566333344555666444457666646645776666664776666699479996889447999999999|7946803152|4","10|1000000223104444022311444222239444445553999454555599995455569999555866977997786699777778889977777788|4059368271|4","10|1111003344211003334422220334445533334444555377744455577774445577777666557999777658899976665889999666|4135809726|4","10|1111100000111111022211446002221144663326444456362644555666664456666666445777766644488777774449997777|8197024635|4","10|0011111333221111433326114445336664445533666464555566666555556669888877999988887899888888889999888888|1409572863|3","11|2200033155522222331555242333555554443335555644445335556444455557764444777576644444777776444487777a6488887799aa44888777aaa|2703159648a|2","11|33311111100333322111113355222122235555222222555522224445a5552667775aa55666777aa888667799aaa888aa799aaaaaaaaaa9aaaaaaaaaaa|964082573a1|2","11|331111112003315144222433354444424935544444449554447466695544476666999777776669997777788899977aa888899aaaaaa888aaaaaaaa888|a4915283706|2","11|10000022222111000222661110222266611300066666133444666661355447667615544977776155499777778554997777788899997aa7888999777a7|417253a8069|3","11|811110000008811110100082331111144823335544448883555554488855555444888555554648887777666689887777666998877777769aa87777766|8514a796302|2","11|2222111110022222444133222666444332566664443325666644443556666464445566666644457666666644779aa8866647999aa86644799aaa88884|a8297041635|3","11|000000000331111000000311120000003111255553334422257576642255577766422225777664222557777688255876666888888776698888aaa9999|203814975a6|2","11|443333220004433333222144333322211443333322224436333222244668832552466888a2552466888a7722468888aa77a469888aaa7a99988aaaaaa|8a630917425|3","11|111110000332441144000322444440003622224400336224444053562444444535666664485559966644875596666688755966666887559999988aa55|53194a28607|2","11|33110066222333166662223333666444233776664444737766664447777556664477776666664777786666447777868664a7978888884a997888888aa|53a08472619|2","11|33311111000333331122223311111222433335514444335355667743555555667735555566677355855566773888566677788895555777aaa99555577|8572a469130|3","11|222222100002222221111122223331111223334441112333444445566636664445666666655557766665555577779988a55777aa9aaa557777aaaaa55|96024a31758|3","11|13333320000113222200001333322000013333320000133322204003333222444533332266455777366666657777766865597777aa88559aaaaaaaaa5|91538a62704|3","11|22211111100422223311104425533333044255333330444453333334455555333346555553333666955555376669598555799999988557aa999988887|9728351a640|3","11|2003111144422233314444523333144445233333344455566334474555663677775555666777755559969777a8889999977aaaa9999977aaaaa999977|2617a059384|3","11|222111111002222414113052554443330555443333305555443333655594333336559999333967559a9393967588a999996778aa999996778aa999999|971852a0364|3","11|55112233000551112333005544423330085443333330855444333008577777736688877777336a8777777333a88a7777799aaaa77a7799aaaaaaa7779|835741a6290|3","11|0000000000000002200001002022000012222222003352222433333555444633337755446333379999888333a9999888333a9999883333aa999888833|8a495260731|3","11|0000111111100001221111000222111110022223333300224444333004447775550047775555670478785556777788856667988888866679988888aaa|273648a0519|3","11|3311111220033111122200333332232203333333320035533344400355536660005566666600055666766000558677770005588888990055888aa9999|a4907135286|2","11|20022226666220222116662222251446622355554666333555444667777555666677777756696777777596997777788999977777aa999977777a99999|170284a3695|4","11|5550000011155222222331522222233335552224437755524447777555444477775544644477a5666647777a5866647799a8866644999a866699999aa|3a285046179|3","11|111100003321141777032244447733332444477355554447755566644477556666447778888669777788aaa699777888aaa9aaaaa8aaaa9aaaaaaaaaa|41a62593708|3","11|11112222000331112220003311222202233311122222333122222446337222254466a777755446aa799744448aa997794448aa999999448aaa9994444|9472a816053|4","11|000111122220011133222233333332822333332328223333322288453337888884566677788845667777888859777a78aa879777aaaaaa777aaaaaaaa|2496a035718|3","11|333300000003300001120633344422266333344426663334442266635544499666888844996668888877966688888889666888888a999688888aaa999|468031a5297|3","11|211110000032224100033324440033333444446377774466666777744666555777666666577776666665577768686655777888888997778888999aaa7|8406152a379|3","11|0000022231100040233315000402333157044466633577484866555777888865557788888665a7779888555aa79998888aaaa9aaaaaaaaaaaaaaaaaaa|39584a71620|3","11|222233330061222333306611122333006444553366664495555556649975556666499766668684997666688899966688888999aaaa88889999aaaa888|80461593a27|3","11|400000000004042200888140442288811444528888334445555888344557888886445778886664447788886644477888866444977777664999777aa66|1a590284637|2","11|000022111114433222215544333222225433737755554777777755547777775566977888775a6998888777aa9888888777a99888888aaa98888888aaa|385207a6419|3","11|22211111300222211113332222131133322211313333555443333335555443333355555766aaa55557778aaa95557778aaa95557aaaaaa5555555555a|9528316470a|3","11|200000011112220453133166244533333644455333336464553333364655555333646555333336666555333766885899377a6888899977aaa88899777|4729360a581|3","11|2212222000422122222004222223220042222233344422525558844225555588462255555844698888888776999998a8666999998a86669999aaa6666|720693a8514|3","11|111133300221111133322244188333322488883336664888885566688888655666877666666668776766666688777777999aa777777779aaa77777999|739506841a2|4","11|6000000001160000000111660000001126673334411266774444455667774747558677777777588887aaaa75888aaaaa77588aaaaa999a888aaaaaaaa|28a36914075|3","11|4444000113344440221333444442a333344444aa555388444aa555584466a755558446aa775558486a997755888aa955555888a99995558aaaa999995|475a2938061|3","11|111110002221111111022211111222222133512222223335542222233554442262355544466623555886667235588a667773558aa699773338aaaa999|60a15279384|3","11|1111000000011110000000111000020001113332222041115326220455553262224444566662784446666677848467777778889977777a8877777777a|8175036924a|3","11|000444111110066641111106664422511336644445556666774755566667777775677777797798888877999988888aaa99988888aaa9998888aaa9999|29716a05384|3","11|001111113330001115113322222251333222242513332222455333322224555333684445555536844877555388888777553a8888879959aaa88879999|185947063a2|3","11|00000001111000200111112002000111122221111334522221111345552288116455588888866555887786665558887799688888779996aa888799999|4608a295371|3","11|44440000022444400001124444033555244433355555446633385554466999855546669988575466998877756669988aa55669998aaa55999998aaa55|48a30917526|3","11|44000000111440000011134420000011344277751133646777555556467777855566677aa885896677aa888899977aaaaa89999aaaaa88999aaaaaaaa|57291804a36|3","11|0000000222500011122225033312225550333112244503311644445333116655553111665555731166655577311665558779555555a8779555555a877|1352694a807|3","11|0000000222200055112112305556111423355566444455555664644555766666845577776888857777788aaa77777788aaa797777aaaaa797777aaaaa|35a09264718|3","11|204411111112044331111122443331117444455377774445555577755555555577555555555765558555577688888777776888a8877799888a8879999|170625a8493|3","11|400000000004400000001144400032221444483325214648888555566687888775996877777aa988878777aa9888787a7aa9998887a7aa9998887aaaa|49750a26318|4","11|444440003114444444031344444422333444542223334455555223366555552773666555527778865555777786659599777869999999a7899999999aa|5968142703a|3","11|444444000114422245333144262555333446622553334666555577366666559773666aaa99777666aa999797886aaa99797aaaaaaa9999aaaaaaaa999|6a490528173|3","11|22222100000222211033032222210330322222103303224244633335444446633354444466636555557776665555587767699999877776999aaaa7777|941820a7536|4","11|000011122220001111224200011222242303112224443331122224433317225544667777755546667777775466877a7755588899aaaa558899aaaa555|35a09718246|3","11|411111000004411111000044111110002444113330024441666322244476675522a8777672222a8777779222a8799999222aa999922222aa999922222|96a72853140|3","11|11111111100111111111103331112110033331322200333333333345553333333457553366334575533883887778888888a7998888888a7999988aaaa|9463a071528|3","11|22222211100222222211103222222221033333122111633331211146777111151466671555554866775999548aaaa999994aa999999994aa999999994|9753a824061|3","11|211111100002111111010022122111110222231110004223331110044443333150446666555584aa77655888aaaa6665588a6666699888aaaa6998888|86140953a72|4","11|5522200311152222333411552223344445555563444455556644444555556666449555666664495566666667995888aa667955988a66aa99999aaaaaa|5926814a307|4","11|2222200000022222011110222224411112222244433325244444433552544444335555444444655557444666a8777746666a8777446699a7774446669|572863a4190|4","11|6110000000062112003303622222233036222223333362254443443622554444436655444444366667744444866667749448a6667999448aa66799999|936a8415072|4","11|2233004111123333044415222330044452233344445522233444445223344445552228464555522888667777888866677a788899967aaa888899666aa|4902685713a|3","11|33333331000333332211003333321140033333316400333336664403333366544036636655440a7666655440a7668885440aa699988000aaaaa999000|a8529741630|4","11|11220003333122222223331112222223311112243333511554433335555544433357774444633557444776aa5777777788a557777999aa55777999aaa|4037518296a|4","11|211111110002255511163322225514663255551146632255514463399955556677999555a666799955aaa777998888aa77799999aaaaaa9999aaaaaaa|851a6379204|3","11|0000111111100011111111000001122116000033222164443322221648553777226885aa777228885a77722988aaa779929888aa9999998888aa99999|3a862407195|3","11|0000000111100000011111024000133332240601155344466005555446600000554466066055588666667775866666aaa55886666aa99a88866aaaaaa|461a2937085|3","11|111111000001777111200377711112223477171115534771771155577777715555777776665557977776666599997966865a9997998899aa999999999|647a0952831|4","11|11111110000111111110001111110002031111110022333335444229335554677298886666677988888666779888888667a998888886aa99888888aaa|7290635a418|4","11|000221111112222213345522222334455222223334452223334445533233355555733336665557333888aa55798888aaa5a998888aaaaa888888aaaaa|25368a70419|4","11|11111000000121111030002211113300011111334404111113334441511333344455556344444555664444475a5a8844997aaaa8444977aaa44444477|7306914a582|4","11|00000000000000031112220003332224400003333444000775544647007775666670077756666777779566668777999666688799996666899999aa666|1584a692037|2","11|0003311555500331115555033332255550033344555500033445555000333455556000444455566077777595667777788996677777aa996777777a999|146259038a7|4","11|00111111222044131115220444333352244455355562445555555625559885566255598886667559988888879999998888a999999999aa99999999aaa|1395027a648|3","11|22231111100222333311112222333311122233335111233383355642288885556477788855664799988aaa6a99998aaaaaa99998aaaaaa99999aaaaaa|9713a680425|4","11|2200013333322111133333226143333336661433573366644355778666455577789644557777899445577778994455778889994555788899999aaa888|35094618a27|4","11|1111111000011111111000121111335502222333355033333333544663333555446663355544466666558744996668887449966668877499668888aa4|7314a628509|3","11|11111000005111155500552211115555422351155554233555579443355599794683333977996888aa99799988aaaa999998aaa99999998aaaaa99999|630294a7185|4","11|35555511100355552111103552222222033554222220333542222203355422260033554229666377742296683372229999833729999aaa777299aaaaa|96304281a57|4","11|3311115550033315555522333115544243333355444437883554444377885586667788888866677888888a667788888aa669788888a666999888aaaaa|a3927581406|4","11|2220011111122220114411322211141153344444445537446664445877666644558776666a44987766aaaa498766aaaaaa977666aaaaa9aaaaaaaaaaa|463179520a8|4","11|3330011444433355144424333582222243555884444455558846444555558664445555886664455778866644997788866649997888a644999aaaaa644|3590a482617|3","11|111111000001111100000311111220803114442888336144228888566447788885677777888aa77979998aaa999999988aa999999988aa99999998aaa|61592a03748|4","11|000011222224403122222244433222222443322222254443332255543333335557444663337774443333378744433333887444399338aa444333333aa|1462073a859|4","11|0002222228800022222881002222328110444333388804444335588004663558880046678888804447778888004478888a8004978888aa0049888aaaa|0a251746839|4","11|0000000000010000000000100202033300002223333044422333333444225555634442257776644425557786944255777869449997977699999999aaa|203615a7948|4","11|0000000000022443000110224433300004444333300644443636666444556666664455666666674566666666777666866667779a8888889999aa88888|a8172490635|4","11|11111113000211417733052244117335544441473555466444777556666777775a6988777777a998887a77aa999988a7aaa9999aaaaaaa9999aaaaaaa|a4173908526|4","11|220003111112220331151824233111558442231155584422771588844222755558444677558584466777585849999975858499aa9a588849aaaaaa888|29041836a57|4","11|300000000003333110000031111440002334444550023334444522263344445525666644455556666887755566888775555966a7777555966a7775555|95a16827403|3","11|1122233300061123333400622233334006633334444566333444445663334444556666344444766666944997666689499776a688999977aa688999977|8135792a460|4","11|11110000002311111100023550000022233544440022335444442223555464442266666644422666699944728666697447288869977772aaa99999992|86a17359042|3","11|000000000000000000010000002233111000053331110005544461105054444611555555646115755966668857559aaaa8877999aaaa88779999aaaa8|08475361a29|4","11|00000001377000022213770000242337700022444337000244433775568444447766684444777666844444776888999947768889999977aa888999999|5749602a381|4","11|0000033311100000331115000203315550222663555544426655555442265555aa44266665aaa7446686555a79998888aaa79aa8aaaaaa7aaaaaaaaaa|4936285071a|4","11|0000000111102000211111220202111113222221111133222411111335244146663355444466677754aaa6667777488aaaa777748999aa7777499aaaa|4730529168a|4","11|0000000011133000001111333300011223335000142233355051422333555511113675755111166777551118677777577787777977778877aa9999788|57908613a42|4","11|000000000000001110100020211111110222111331102451111311044555999116444579991164447799966648877779966a877a799966aaaaaa66666|970613a4285|4","11|222222200113322222204132222222044323222244443332224446633325444466335554446663357555666877775566688997aa66888899aaaaa8888|7a206483915|4","11|3330000001133300000011333300022113433300322144443333221444433335554444443366547448466655a7888866655a7998886685aaaa8888888|69742a81530|4","11|44442220003444222111034442255133344445551773444455557774444577777746445577778666667777786a6777aa8886a77a7a98886aaaaaa9998|863a0415972|4","11|03322222221033333322113333333222433353334444555536444445556666494475566666949775888669997aaa86666997aaaaaaaaa97aaaaaaaaaa|097582614a3|3","11|440000222214440222771144444227733444442227734665555577766666577777666666777776666777888866667778888966978888aa99997888aaa|296a0514738|4","11|110022555441000222354411222333544662273355546222737554462777777588666777778886a979799888aa999999888a9999999898aa999999998|3046a825971|4","11|0000111111100022212121200222222212222223111172224435111744444551117444466555877444466658774774665589777aaa6a589777aaaaaa8|28364751a09|4","11|211111100052214111111522241333355622444333556666444433566666444455666674444a5666677474aa68877777aa96686777aaa966666677aaa|720649351a8|4","11|2233000011122300011114233330114442333333444425555544447255566747779996667777788996777777a8899977777aa899777777aa999997777|7906835a241|4","11|55550000000515100000025111130002255447300008554477778885555777786699999777886999999778889999999888899999999988aa999999888|739520a6841|4","11|11111111005111111111352411111333524666166535446666655554666666555577666666555777a8666555777a866855577aa8888999aaaa8888999|860917524a3|4","11|220001111112202113311122222133311222221333312222223433352666664333525886643335558886473388888864777889aa8847778899a844777|3a197068524|4","11|5222111100055222111166552555133665555551136655555a4446695555aa444699999a4474699888aa77769988aaaa7779998aaaa77799aaaaaa777|952861a7304|4","11|000224111112222244411124444443333224444333335447444436355477444366577774444685777779988857777799a8857777999aa85999999aa88|28064193a57|3","11|322111444003321144445532224444555333344445556333444555566364444555666666455776666655555768666555777889965a5a77889aaaaaa77|9420685a137|4","11|11111110002113111000221133111222233333111222333531142223335564442233556666662375556666627788566992277a866699227aa86669999|95a07461382|4","11|000000000001000000000010033222222110333322224400333322244453336266444533366674455333667744aa3338666aaaaa338699aaaaa366669|5064138a792|4","11|000000002221000000022210003332222100003333223303333344463333333574666333a5577688933a57778899aaaa7778999aaaaaa7899aaaaaaaa|4075a829136|4","11|00000002222011000322221100003333214444035555666644455556668855555566a8888888766a888a887766a8aaa88879aa8aa888889aaaaa88888|52a64819703|4","11|322220011113222221188833322268888333446688883334446668855554466688557777766885577777a888577777aa888977777aa888977777aaaa8|57314286a09|4","11|233331110002233311114423333344444553368444445566688847755566887777599688877779999888887a999988a888a99999aa88aa999999aaaaa|a5028139746|4","11|0000001111100400011112334411112223344411112264444144222644444455226444444a57264448aaa57768448aaaa9a68888aaaa9a88aaaaaaaaa|2681370a495|4","11|11111111200111111222331112222222352222222333522224443335525543333375556443333755564433337aa88993333aaaaa993399aaaa9999999|958a7140362|4","11|0000111222200003111222003331122226633333442263333444455633634445556636744445566667744455966877745559aa8777455599aaa774445|27968a15304|3","11|1111003333311111233334111112333345555666633455556666634555666667335856677677788667777777866877777778888999777a888999999aa|4258a137069|4","11|333333001113333330211153333502111533335111415335556144155557764444555776666665577766666677778866699777aa866669777aa866699|697180524a3|4","11|2211110033322211113333222222131132222111113322241161333444446653374444465577744444667777444666887889999668888899aaaa88888|64193758a02|4","11|331000222223112222252231222222555314444445554444444555544646455577446664495774666664977766668449777a6688999979aa689999999|527068394a1|4","11|11111227007111122277773131227777733322277744356662777475566677777756666777777586688887778888888a7aa9888888a7aa988888aaaaa|8352914a607|4","11|22111111000211115113042115551130422155113344555558883465557888834655577788366599a7a8886a999aaa8888a99aaaaaaaaa99aaaaaaaaa|830792a4615|4","11|44445533000224453333112244555533322446655333444666653934446665599374666aa599974886aa599978886a99999a88aaaa9999aaaaaaaa999|8a192640375|4","11|44443311000622443313336624443333566224433355666644455576666944557768889999777688899aa7a7888899aaaa7889999aaaa78889aaaaaa7|9726480a135|4","11|113330000061113302266611133222666533344446665444446666654446666666574446666665744886666657778888886577a9989888555aa999888|826350a1974|4","11|111100002221155533422215553334282155534442881755344558877755555588775556688887999aaa88889999aaaa8889999999a8889999999aa88|71a46350928|3","11|1100000000011110000000112000500031122555333314222255533444275555334472755558677727759a8677777799a8877777799aa899999999aaa|302715a4968|4","11|1111110000011111000000511110200205553622222255536666422555566644827555666888277556688822775a6688882977aa688888977aaa88888|a4938261705|4","11|2222222220022333312220243533122204445332220045555322200456553522006665555220068688557700888888500008888885900088888aa9000|a6940318275|4","11|000000000116000000011164220001133642770011356477770a555667aaaaaa55667aaa88555777aaaa858877aaa88888877aa9999999aaaaaa99999|68391a02574|4","11|00014442222011144466625511444462255533466622555544666695585557666958877777669588888a799988888aa999a888888aa99a88888aaaaaa|02a35197486|4","11|333000221113333042222133344442222335444444667555455446675755586666777778869997777788999977a7789999977aaaaaaa9977aaaaaaaaa|3a804172596|4","11|334411122003344111222033341111222383444446668834646666788556666667886666aaa778888aaaaaa78888aa9a99988a8aa9999988aaaa99999|9680524a173|4","11|111000022221310334422213133344442133333444421133334444411313555444113155556441111775764411187777644919876666449998aaaa644|42a19685307|4","11|011222233330011222233300422222333944222233339947776635594477666355949877666559998877665599988a556559988aa556559998aa55555|03792a86415|4","11|111100000331111255003341112553333411555533334115555533645555553336454444446664444444446744449984aa744499988a7744999988aaa|5147028a639|3","11|511116400005551664400055516640032555566443325555664444455666aaa444756a6aaa88475aaaa99888aaaaa999888aaaa9999998aaaaaa99999|73a86140952|4","11|00003311111002233331110022333655133333366655333443666653333466665599999666666999996666678aa999666778aa999969778aaaa999997|1825397a064|4","11|2222110000022111003337222213333372221133377754443333777544666637779998886377799999888787a9999888887a9999998888aa999998888|9427306a851|4","11|88823333001888233331118822555336688455553366884555556668885757566688877777666888777977798aa7979979988a79999799aaaaaa99999|8a372594061|4","11|111033377771120437777711224333377114443337779114455337799111655777996666577779999688777799999888877999999aaaaa99999aaaaaa|3026475a819|4","11|211110073332211107733322211077733522200777735244607777758996676677889966666778899999997788aa9999997aaaaa999999aaaaaa99999|642a3079185|4","11|221111000062222110446623333644466533366644665336666466755333666677583666667778836669677788386699777888899999778aaaa999999|9502716a384|4","11|000000000001000002220011102222330611125553336111554443461115554444666655544446777555994a6667777988a66667779aaa6777777aaaa|2058641397a|4","11|00222222111022222222212222225551122222455533222224555552225555555562a5555577762a998887776aa99888877aa999898888aaa99998888|1a395708642|4","11|00011111444500811442245338884442455358884444555588884445555888844496655888444988888777749999988aa77999998aaa77999998aaa77|0592a318647|4","11|0000033122200000331112000503333325555033443355555333444666555334446665533334466666737344866777773448aa9977734488a97777344|38a69517042|4","11|00222222111000000211110332222211103332221114035333224440353355866603535588866735558888a67555888aaa97555588aaa9555888aaa99|175382904a6|4","11|3311111100233331111222333331111223333311112233333222224533333262245373336666655737668888577777888985777799989957aaa999999|8491a062753|4","11|002226111110223266644102233666441022333366442222555644422255566664222775666448227766664487777aa666499797aa664499999aaa644|1a269584037|4","11|55000000044551100000425550000444255553344422555553444465555533466655555336666755533366697585888669977858889999778889999aa|53a46180279|4","11|222000111112224001333122240333351222400333512244333335122444733555224477736652244777768a927777aa68a977777aaaaa99977aaaaaa|36172a84905|4","11|00001113333020013333330220113343322223334443222255444442225554446422755544464227777884992227778849922888889999299999999aa|0415739268a|4","11|1122222220011323222004153333324045534334444455443444444544444444445444444446457788899666aaa88896666aaa88896666aaaa8899996|a1758092463|4","11|3333333001135353330211355534442145555344444455666444444755666646447aa666666667a966966868aa999966888a9996668898aa999999998|7a846250931|4","11|2222000111122224333131222243331332222433333324444333633444555566365555556666655555766666555977768665599799a8665999999aa66|4a061395827|3","11|334000111113442221111133442555111333445551116664555559166665559999666655999996676659999977776888a99aaaaaaaaa99aaaaaaaaaaa|594136027a8|4","11|30000000111330000221113333022224133350022441333502244663555224466635552555566378555556663788556666637885566696333335aaa99|485072a1396|4","11|110002222221111003552211100335222115553355541155555554411199955544119995555649199957666491998776644999a8886644999aaaaaaa4|2085a796413|4","11|000000000015500000001155500000211555033322114550333211148553332111485566622618855776666188888776661a8877776691aa777777991|7a850364291|4","11|0000001122200044011222033444222220355444444255544884446555888444667788884446677888a99999a78a8aa9999aaaaaaaaaa9aaaaaaaaa99|368172904a5|4","11|22200000000222000014402222200144433222241444332224444443352224444438522666464885777766668a5776666668aa796666998aaa9999999|574182960a3|4","11|022222222260001122255633312225556993374255569977742555697777755556977777788869999778888a9999a7778aa9999a7aaaaa999aaaaaaaa|036257a4819|4","11|0002222331100022223111222222333442555222334455552666334775666663397666686683976686868889766888888997788889999a777888899aa|1857a240369|4","11|12222240006112222444362222224433625522444336255522444662255544666695555444666999755588669977555586699998885866aa998888866|715964a3820|4","11|222223110002222331114422223444144566633444445566834844756668888887666888888776aaa88888796aaaa889999aaaaaa8a999aaaaaaaaa99|a7146029583|3","11|11111100000541111123335411444233354444443333545444443635555444436355554444463777555546668a7755555668a799555556aaaa9999555|857a6392041|4","11|11111111100111111111221111111133211413331322444333333324455633722244466777722444aa7777889444a7778889994aa788aa9994aaaaaaa|93a50246817|4","11|444422111007444421113377444221133777445513337744555153374465655553777666555537aa9885aaaaaaa988aaaaaaaa98aaaaaaaaaaaaaaaaa|a8692740531|4","11|6666000001166600000111666000221116660533211166605522441666658824416666888aa7799988a8aaa79aa8aaaaaaa9aaaaaaaaaa9aaaaaaaaaa|6975841a302|4","11|1100000000041100000000411333000024411333222264443333522644466335526666633352277666685552a7666685852aaa99988822a9998888222|72a63941850|4","11|32222211000332222214443333322244477333324444775333644497753666444977737766649a7777888849aaa99989999aaaa9999999aaaaa999999|a7539281640|4","11|113333002221133332222233333324472333344447773333444777733558888887366588877775555998887a999999a8aaa99999aaaaaa999999aaaaa|60a25319748|4","11|6660000011166600111111666652211336665544444366665477444666654777476666677777769666677778999997777889999aa777789aaaaaaaaaa|375a8416902|4","11|0004441111133044441115333246115553222466155933244661559666666665596666666669977666666999a7788869999aaaaaaa9999aaaaaaa9999|283049715a6|4","11|11666000055166660222551113662222543336665555443666655558877666659988776666699887777666998887aa666998877a9999998877aa99999|709318642a5|3","11|0000000000011000000000110000000321104444433211004444332666674777557676777777576777777775777799a888a777799aaaaa77999aaaaaa|20a85913746|4","11|00000000011044440111113444411122235544111122335544222226355482222266555822227666888222779668888227796999887777999aa887777|7a805319624|4","11|3330000000033224400011333240000063333405066633344555666333885856663338858666697788886666998888aa666988888aa66688888aa6666|8a314792506|4","11|1111111100011111100020411111000224411310000244433366002554356660025555556660655557777666555588877669958888866688888aa8666|839420a7516|4","11|3332201111133222011111333222211113335556611145555566666477558996667777589996677555899999777788999997aaaaaa9aa97aaaaaaaa99|586203914a7|4","11|222261100002222661003362266600334662666333446666663344466666555a446677655aaaa7777788aaaa777778aaaaa779998aaaaa999aaaaaaaa|9618a703524|4","11|0000003112200000331322440003333224444433332244464335322744666655527666885522276968885522a9998885222a9988992222aa999992222|57a82930461|4","11|000011111110005555511133655555214366555572443665557744a666555774aa666577774aa686777777aa887777799aa89997999aaa999999aaaaa|3a809426157|4","11|2113333300021133333099223355999992233558949922355588499225558888996657778889955557778899555778888995577777a8895777aaaa899|920384157a6|4","11|22222200015222223500154423335555544433355555443333888557733888886577338886666777788886aa779888888aa979888888aa99988888aaa|69241a73508|3","11|11133333000111133330021111333502241113335552413336335524444365555244466655558446667555584466975555844a9995555844aaa955558|81960735a42|4","11|1122220002211112222222333124222223111142222233333422222334444555553333455576633334555767838377777778883a997799888aa999999|614057a8293|4","11|100000003331144002222311420022223414222222334144442233344444523333444555223369945577283694455888866945559aa888999999aaaaa|413925a6807|4","11|7770000000077000003100770220031117772400333377724453336787784536667888889669678888899699888a8899999aaaaaaaa999aaaaa999999|583746a0291|4","11|0022213339900251133399552555333495555563634955555666349575656699997776668999977776688999777aaaa8889777aaaaaa9977aaaaaa999|142690538a7|4","11|0000111222400011222224000132222240000322242400033226444003355666440003666667400038886677008888996670aa888896770a888899777|0364958a271|4","11|002224444110024444646102242446666322224466663222444666633244466555332446667773324496777733244988777222aa9997772aaaaaaaa77|1a204869753|4","11|8811111220088811322200888113222208833333220088643335200886473350008866773500088866735000a8aaaaaaaa9a8aaaaaaaa9aaaaaaaaa99|948637251a0|4","11|2222222011144224220051442242225554444423233577444432335774446333557744463333577774663335887776335558a797333555aaa99935555|7a684952031|4","11|10000000000100000000001110000020011133002222113333422441333434444566664445555a6678555555aa778899955a77a8999955aaaa8899995|90846a13572|3"].map(str => {
+  const [n, reg, sol, g] = str.split('|'); const N = +n;
+  const regions = [...Array(N)].map((_, r) => [...reg.slice(r * N, r * N + N)].map(ch => parseInt(ch, 36)));
+  return { n: N, regions, solution: [...sol].map(ch => parseInt(ch, 36)), grade: +g };
+});
+// 12 pastel hues, ordered around the color wheel so neighbours in the list are still distinct
+const PALETTE = ['#ff9b90','#ffbe6a','#ffe066','#c6ea68','#7fdb8b','#5fd8c4','#6ec5fa','#8ea3ff','#c19bff','#ff9ade','#e0b386','#b8c1cf'];
+// Map-colour the regions: touching regions get different colours, spread across the palette.
+function colorRegions(regions) {
+  const n = regions.length, adj = [...Array(n)].map(() => new Set());
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const k = regions[r][c];
+    if (c + 1 < n && regions[r][c + 1] !== k) { adj[k].add(regions[r][c + 1]); adj[regions[r][c + 1]].add(k); }
+    if (r + 1 < n && regions[r + 1][c] !== k) { adj[k].add(regions[r + 1][c]); adj[regions[r + 1][c]].add(k); }
+  }
+  const col = Array(n).fill(-1), used = Array(PALETTE.length).fill(0);
+  const order = [...Array(n).keys()].sort((a, b) => adj[b].size - adj[a].size);
+  for (const k of order) {
+    const near = new Set([...adj[k]].map(j => col[j]).filter(x => x >= 0));
+    let best = -1, bestScore = -1;
+    for (let p = 0; p < PALETTE.length; p++) {
+      if (near.has(p) || (n <= PALETTE.length && used[p])) continue;
+      // prefer colours far (around the wheel) from every neighbour's colour, then least used
+      let gap = 12; for (const q of near) { const d = Math.abs(p - q); gap = Math.min(gap, Math.min(d, PALETTE.length - d)); }
+      const score = gap * 10 - used[p];
+      if (score > bestScore) { bestScore = score; best = p; }
+    }
+    col[k] = best; used[best]++;
+  }
+  return col;
+}
+const GRADE = { 1: 'Easy', 2: 'Medium', 3: 'Tricky', 4: 'Hard' };
+// THEME: top-down airliner. Each plane gets its own heading so the board reads like a scope.
+const ICON_PATH = 'M50 4 C54.5 4 56.5 10 56.5 17 L56.5 37 L94 58 L94 66.5 L56.5 56 L56.5 77 L69 87 L69 94 L50 88.5 L31 94 L31 87 L43.5 77 L43.5 56 L6 66.5 L6 58 L43.5 37 L43.5 17 C43.5 10 45.5 4 50 4 Z';
+const HEADINGS = [0, 45, 90, 135, 180, 225, 270, 315, 30, 300, 60, 210];
+const iconSvg = (deg = 0) => `<svg class="icon" viewBox="0 0 100 100"><path transform="rotate(${deg} 50 50)" d="${ICON_PATH}"/></svg>`;
+const ICON_SVG = iconSvg(0);
+const headingFor = (r, c) => HEADINGS[(r * 7 + c * 5 + li * 3) % HEADINGS.length];
+const X_SVG = '<svg class="x" viewBox="0 0 100 100"><path d="M18 18 L82 82 M82 18 L18 82"/></svg>';
+const HEART = '<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C1 8.4 3 4.5 6.8 4.5c2.2 0 3.6 1.2 5.2 3 1.6-1.8 3-3 5.2-3C21 4.5 23 8.4 21.6 11.7 19.5 16.4 12 21 12 21z"/></svg>';
+const MAX_HEARTS = 3;
+
+// ---- sound: tiny synth, no files -------------------------------------------
+const Sfx = (() => {
+  let ctx = null, noiseBuf = null;
+  function ac() {
+    if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+    if (ctx.state === 'suspended') ctx.resume();
+    if (!noiseBuf) { noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.1, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    return ctx;
+  }
+  const on = () => $('soundOn').checked;
+  function tone(freq, t0, dur, { type = 'sine', vol = .2, to = null, attack = .004 } = {}) {
+    const c = ac(); if (!c) return; const t = c.currentTime + t0;
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + .02);
+  }
+  function noise(t0, dur, freq, vol) {
+    const c = ac(); if (!c) return; const t = c.currentTime + t0;
+    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 1.2;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    s.connect(f).connect(g).connect(c.destination); s.start(t); s.stop(t + dur);
+  }
+  const buzz = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+  return {
+    unlock() { if (on()) ac(); },
+    // a crisp "tock" — pitch climbs a little as you drag so painting a row feels like a run
+    x(step = 0) { buzz(8); if (!on()) return; const f = 1050 * Math.pow(1.045, Math.min(step, 14));
+      noise(0, .03, 3200, .22); tone(f, 0, .07, { type: 'triangle', vol: .22, to: f * .8 }); },
+    erase() { buzz(4); if (!on()) return; noise(0, .025, 1400, .12); tone(520, 0, .06, { type: 'triangle', vol: .12, to: 380 }); },
+    // cabin "ding": soft radio click, then a bell-ish high tone with a quiet overtone
+    right() { buzz(14); if (!on()) return; noise(0, .02, 2400, .1);
+      tone(1318.5, .015, .55, { vol: .2, attack: .003 }); tone(2637, .015, .3, { vol: .05 }); tone(3956, .015, .15, { vol: .02 }); },
+    wrong() { buzz([40, 50, 40]); if (!on()) return; tone(196, 0, .24, { type: 'square', vol: .07, to: 130 }); tone(98, 0, .26, { type: 'sine', vol: .25, to: 70 }); },
+    // classic two-tone cabin chime: bing... bong
+    win() { if (!on()) return; tone(1318.5, 0, 1.1, { vol: .2 }); tone(2637, 0, .5, { vol: .04 });
+      tone(1046.5, .42, 1.4, { vol: .2 }); tone(2093, .42, .6, { vol: .04 }); },
+    lose() { if (!on()) return; [392, 330, 262].forEach((f, i) => tone(f, i * .14, .35, { type: 'triangle', vol: .18 })); }
+  };
+})();
+
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('catgrid:' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('catgrid:' + k, JSON.stringify(v)); } catch (e) {} }
+};
+
+let li = store.get('v2:level', 0);
+let L, n, grid, undoStack, cells, startTime, elapsedBefore, solved, timerId, hintStep = null, mistakes = 0, view = [];
+const $ = id => document.getElementById(id);
+const board = $('board');
+
+function loadLevel(i) {
+  li = Math.max(0, Math.min(LEVELS.length - 1, i)); store.set('v2:level', li);
+  L = LEVELS[li]; n = L.n;
+  let saved = store.get('v2:lvl' + li, null);
+  if (saved && (!saved.grid || saved.grid.length !== n)) saved = null;
+  grid = saved ? saved.grid : [...Array(n)].map(() => Array(n).fill(0)); // 0 empty, 1 X, 2 cat
+  solved = saved ? !!saved.solved : false;
+  elapsedBefore = saved ? saved.elapsed || 0 : 0;
+  mistakes = saved ? saved.mistakes || 0 : 0;
+  startTime = Date.now();
+  undoStack = [];
+  closeHint();
+  $('title').textContent = 'Level ' + (li + 1);
+  $('sub').textContent = `${n}×${n} · ${GRADE[L.grade]}`;
+  $('prev').disabled = li === 0; $('next').disabled = li === LEVELS.length - 1;
+  buildBoard(); render(); renderHearts(); tick();
+  $('lost').style.display = ($('livesOn').checked && mistakes >= MAX_HEARTS && !solved) ? 'flex' : 'none';
+}
+
+function buildBoard() {
+  board.style.setProperty('--n', n);
+  board.innerHTML = ''; cells = []; view = []; board.classList.remove('won');
+  const rc = colorRegions(L.regions);
+  for (let r = 0; r < n; r++) { cells.push([]); for (let c = 0; c < n; c++) {
+    const d = document.createElement('div'); d.className = 'cell';
+    d.style.background = PALETTE[rc[L.regions[r][c]]];
+    if (c < n - 1 && L.regions[r][c] !== L.regions[r][c + 1]) d.classList.add('bR');
+    if (r < n - 1 && L.regions[r][c] !== L.regions[r + 1][c]) d.classList.add('bB');
+    if (c === n - 1) d.classList.add('lastC'); if (r === n - 1) d.classList.add('lastR');
+    d.dataset.r = r; d.dataset.c = c;
+    board.appendChild(d); cells[r].push(d);
+  } }
+}
+
+function conflicts() {
+  const bad = new Set(), cats = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (grid[r][c] === 2) cats.push([r, c]);
+  for (let a = 0; a < cats.length; a++) for (let b = a + 1; b < cats.length; b++) {
+    const [r1, c1] = cats[a], [r2, c2] = cats[b];
+    if (r1 === r2 || c1 === c2 || L.regions[r1][c1] === L.regions[r2][c2] || (Math.abs(r1 - r2) <= 1 && Math.abs(c1 - c2) <= 1)) {
+      bad.add(r1 + ',' + c1); bad.add(r2 + ',' + c2);
+    }
+  }
+  return { bad, cats };
+}
+
+function render(changed) { // changed: optional {key: 'popX'|'popIcon'} for cells to animate
+  const { bad, cats } = conflicts();
+  const auto = $('autoX').checked;
+  const blocked = new Set();
+  if (auto) for (const [r, c] of cats) for (const [i, j] of CatLogic.ruledOutBy(L.regions, r, c)) blocked.add(i + ',' + j);
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const d = cells[r][c], v = grid[r][c];
+    d.classList.toggle('conflict', bad.has(r + ',' + c));
+    const key = v === 2 ? 'I' : v === 1 ? 'X' : blocked.has(r + ',' + c) ? 'D' : '';
+    if (!view[r]) view[r] = [];
+    if (view[r][c] === 'W') continue; // mid "wrong" flash
+    if (view[r][c] !== key) {
+      view[r][c] = key;
+      d.innerHTML = key === 'I' ? iconSvg(headingFor(r, c)) : key === 'X' ? X_SVG : key === 'D' ? '<span class="dot"></span>' : '';
+    }
+    const anim = changed && changed[r + ',' + c];
+    if (anim) { d.classList.remove('popX', 'popIcon'); void d.offsetWidth; d.classList.add(anim); }
+  }
+  $('undo').disabled = undoStack.length === 0 || solved;
+  if (!solved && cats.length === n && bad.size === 0) win();
+  save();
+}
+
+function save() {
+  store.set('v2:lvl' + li, { grid, solved, elapsed: currentElapsed(), mistakes });
+  const done = store.get('v2:done', {}); if (solved && !done[li]) { done[li] = 1; store.set('v2:done', done); }
+}
+function currentElapsed() { return solved ? elapsedBefore : elapsedBefore + (Date.now() - startTime); }
+function fmt(ms) { const s = Math.floor(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+function tick() {
+  clearInterval(timerId);
+  const upd = () => $('timer').textContent = fmt(currentElapsed());
+  upd(); timerId = setInterval(upd, 500);
+}
+
+function win() {
+  elapsedBefore = elapsedBefore + (Date.now() - startTime); solved = true; save();
+  closeHint(); Sfx.win();
+  board.querySelectorAll('.cell').forEach(d => d.style.setProperty('--d', ((+d.dataset.r + +d.dataset.c) * 35) + 'ms'));
+  board.classList.add('won');
+  const hearts = $('livesOn').checked ? ` · ${MAX_HEARTS - mistakes} of ${MAX_HEARTS} hearts left` : '';
+  $('winText').textContent = `Level ${li + 1} in ${fmt(elapsedBefore)}${hearts}.` + (li === LEVELS.length - 1 ? ' That was the last one. All 1,000 sectors clear.' : '');
+  $('winNext').textContent = li === LEVELS.length - 1 ? 'Close' : 'Next level';
+  const wonAt = li; setTimeout(() => { if (li === wonAt && solved) $('win').style.display = 'flex'; }, 650 + n * 70);
+}
+function renderHearts(lostIdx) {
+  const h = $('hearts');
+  h.style.visibility = $('livesOn').checked ? 'visible' : 'hidden';
+  h.innerHTML = [...Array(MAX_HEARTS)].map((_, i) => HEART.replace('<svg', `<svg class="${i >= MAX_HEARTS - mistakes ? 'lost' : ''}"`)).join('');
+  if (lostIdx == null) h.querySelectorAll('svg.lost').forEach(s => s.style.animation = 'none');
+}
+function outOfHearts() {
+  Sfx.lose(); closeHint();
+  setTimeout(() => $('lost').style.display = 'flex', 500);
+}
+$('lostRetry').onclick = () => {
+  $('lost').style.display = 'none';
+  grid = [...Array(n)].map(() => Array(n).fill(0)); mistakes = 0; undoStack = [];
+  elapsedBefore = 0; startTime = Date.now(); render(); renderHearts();
+};
+$('winNext').onclick = () => { $('win').style.display = 'none'; if (li < LEVELS.length - 1) loadLevel(li + 1); };
+
+// ---- input: tap = X, tap X = place, drag = paint X / erase, hold = erase ---------
+let drag = null, holdTimer = null, lastTap = null;
+const DOUBLE_TAP_MS = 320;
+function cellAt(x, y) { const el = document.elementFromPoint(x, y); const d = el && el.closest('.cell'); return d ? [+d.dataset.r, +d.dataset.c] : null; }
+function snapshot() { return grid.map(row => row.slice()); }
+const blocked = () => $('lost').style.display === 'flex' || solved;
+
+// Try to place an icon at r,c: checked against the answer straight away.
+function tryPlace(r, c) {
+  if (L.solution[r] === c) {
+    grid[r][c] = 2; Sfx.right(); render({ [r + ',' + c]: 'popIcon' });
+    return;
+  }
+  // wrong: flash it red, mark the cell ✕ (it's now known to be empty), maybe cost a heart
+  grid[r][c] = 1; Sfx.wrong();
+  const d = cells[r][c];
+  view[r][c] = 'W'; d.innerHTML = iconSvg(headingFor(r, c)); d.classList.remove('wrong'); void d.offsetWidth; d.classList.add('wrong');
+  setTimeout(() => { d.classList.remove('wrong'); if (view[r][c] === 'W') { view[r][c] = null; render(); } }, 520);
+  if ($('livesOn').checked) {
+    mistakes = Math.min(MAX_HEARTS, mistakes + 1); renderHearts(true); save();
+    if (mistakes >= MAX_HEARTS) outOfHearts();
+  }
+}
+
+board.addEventListener('pointerdown', e => {
+  if (blocked()) return;
+  Sfx.unlock();
+  const p = cellAt(e.clientX, e.clientY); if (!p) return;
+  e.preventDefault();
+  const v = grid[p[0]][p[1]];
+  drag = { start: p, moved: false, before: snapshot(), paint: v === 1 ? 0 : 1, seen: new Set([p.join()]), step: 0, held: false };
+  clearTimeout(holdTimer);
+
+});
+function paintCell(r, c) {
+  if (grid[r][c] === 2 || grid[r][c] === drag.paint) return null;
+  grid[r][c] = drag.paint;
+  if (drag.paint === 1) { Sfx.x(drag.step++); return 'popX'; }
+  Sfx.erase(); return null;
+}
+board.addEventListener('pointermove', e => {
+  if (!drag || drag.held) return;
+  const p = cellAt(e.clientX, e.clientY); if (!p || drag.seen.has(p.join())) return;
+  clearTimeout(holdTimer);
+  const changed = {};
+  if (!drag.moved) { drag.moved = true; const a = paintCell(...drag.start); if (a) changed[drag.start.join()] = a; }
+  drag.seen.add(p.join());
+  const a = paintCell(p[0], p[1]); if (a) changed[p.join()] = a;
+  render(changed);
+});
+function endDrag() {
+  clearTimeout(holdTimer);
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (!d.moved && !d.held) {
+    const [r, c] = d.start, key = r + ',' + c, now = Date.now();
+    // double tap: undo what the first tap did, then place a plane
+    if (lastTap && lastTap.key === key && now - lastTap.time < DOUBLE_TAP_MS) {
+      grid = lastTap.before; undoStack.length = lastTap.undoLen; lastTap = null;
+      if (grid[r][c] !== 2) { undoStack.push(snapshot()); closeHint(); tryPlace(r, c); }
+      render(); return;
+    }
+    const v = grid[r][c];
+    if (v === 2) { lastTap = null; return; } // placed planes are confirmed correct
+    lastTap = { key, time: now, before: d.before, undoLen: undoStack.length };
+    // single tap: toggle the ✕ on and off
+    if (v === 0) { grid[r][c] = 1; Sfx.x(0); render({ [key]: 'popX' }); }
+    else { grid[r][c] = 0; Sfx.erase(); }
+  } else lastTap = null;
+  if (JSON.stringify(d.before) !== JSON.stringify(grid)) { undoStack.push(d.before); closeHint(); }
+  render();
+}
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
+
+$('undo').onclick = () => { if (undoStack.length) { grid = undoStack.pop(); closeHint(); render(); } };
+$('reset').onclick = () => {
+  undoStack.push(snapshot()); grid = [...Array(n)].map(() => Array(n).fill(0));
+  if (solved) { solved = false; elapsedBefore = 0; startTime = Date.now(); undoStack = []; mistakes = 0; renderHearts(); board.classList.remove('won'); }
+  closeHint(); render();
+};
+$('prev').onclick = () => { save(); loadLevel(li - 1); };
+$('next').onclick = () => { save(); loadLevel(li + 1); };
+$('autoX').checked = store.get('autoX', false);
+$('livesOn').checked = store.get('livesOn', true);
+$('soundOn').checked = store.get('soundOn', true);
+$('livesOn').onchange = () => { store.set('livesOn', $('livesOn').checked); renderHearts(); };
+$('soundOn').onchange = () => { store.set('soundOn', $('soundOn').checked); if ($('soundOn').checked) Sfx.right(); };
+$('autoX').onchange = () => { store.set('autoX', $('autoX').checked); render(); };
+function openLevels() {
+  save();
+  const done = store.get('v2:done', {});
+  const count = Object.keys(done).length;
+  $('lvCount').textContent = `${count} / ${LEVELS.length} solved`;
+  let first = LEVELS.findIndex((_, i) => !done[i]); if (first < 0) first = 0;
+  $('lvContinue').textContent = `Continue: level ${first + 1}`;
+  $('lvContinue').onclick = () => { $('levels').style.display = 'none'; loadLevel(first); };
+  let html = '', lastN = 0;
+  LEVELS.forEach((lv, i) => {
+    if (lv.n !== lastN) { if (lastN) html += '</div>'; html += `<h3>${lv.n}×${lv.n}</h3><div class="lvgrid">`; lastN = lv.n; }
+    html += `<button data-i="${i}" class="${done[i] ? 'done' : ''}${i === li ? ' cur' : ''}">${i + 1}</button>`;
+  });
+  $('lvList').innerHTML = html + '</div>';
+  $('levels').style.display = 'flex';
+  const cur = $('lvList').querySelector('.cur'); if (cur) cur.scrollIntoView({ block: 'center' });
+}
+$('lvList').onclick = e => { const b = e.target.closest('button[data-i]'); if (!b) return; $('levels').style.display = 'none'; loadLevel(+b.dataset.i); };
+$('levelsBtn').onclick = openLevels;
+// ---- progress transfer: solved levels + where you are + settings, as a short code ----
+function exportCode() {
+  save();
+  const done = Object.keys(store.get('v2:done', {})).map(Number).sort((a, b) => a - b);
+  // run-length encode solved levels: "0-41,45,50-60"
+  const runs = []; for (let i = 0; i < done.length; i++) { let j = i; while (j + 1 < done.length && done[j + 1] === done[j] + 1) j++; runs.push(i === j ? `${done[i]}` : `${done[i]}-${done[j]}`); i = j; }
+  const data = { v: 1, d: runs.join(','), l: li, s: [store.get('livesOn', true), store.get('soundOn', true), store.get('autoX', false)].map(Number).join('') };
+  return 'SEP1.' + btoa(JSON.stringify(data)).replace(/=+$/, '');
+}
+function importCode(code) {
+  const m = code.trim().match(/^SEP1\.([A-Za-z0-9+/]+)$/); if (!m) throw new Error('bad');
+  const data = JSON.parse(atob(m[1]));
+  const done = store.get('v2:done', {});
+  (data.d ? data.d.split(',') : []).forEach(part => { const [a, b] = part.split('-').map(Number); for (let i = a; i <= (isNaN(b) ? a : b); i++) if (i >= 0 && i < LEVELS.length) { done[i] = 1; const s = store.get('v2:lvl' + i, null);
+    if (!s || !s.solved) store.set('v2:lvl' + i, { grid: LEVELS[i].solution.map((c, r) => [...Array(LEVELS[i].n)].map((_, k) => k === c ? 2 : 1)), solved: true, elapsed: 0, mistakes: 0 }); } });
+  store.set('v2:done', done);
+  if (data.s) { const [lv, sd, ax] = data.s.split('').map(x => x === '1'); store.set('livesOn', lv); store.set('soundOn', sd); store.set('autoX', ax);
+    $('livesOn').checked = lv; $('soundOn').checked = sd; $('autoX').checked = ax; }
+  return { count: Object.keys(done).length, level: Math.max(0, Math.min(LEVELS.length - 1, +data.l || 0)) };
+}
+$('lvTransfer').onclick = () => { $('levels').style.display = 'none'; $('xferOut').value = exportCode(); $('xferIn').value = ''; $('xferMsg').textContent = ''; $('xfer').style.display = 'flex'; };
+$('xferCopy').onclick = async () => {
+  const box = $('xferOut'); box.focus(); box.select();
+  try { await navigator.clipboard.writeText(box.value); $('xferMsg').textContent = 'Copied.'; }
+  catch (e) { try { document.execCommand('copy'); $('xferMsg').textContent = 'Copied.'; } catch (e2) { $('xferMsg').textContent = 'Select the code above and copy it.'; } }
+};
+$('xferLoad').onclick = () => {
+  try { const r = importCode($('xferIn').value); $('xferMsg').textContent = `Loaded: ${r.count} levels solved.`; setTimeout(() => { $('xfer').style.display = 'none'; loadLevel(r.level); }, 700); }
+  catch (e) { $('xferMsg').textContent = "That code didn't work. Make sure you copied the whole thing."; }
+};
+$('xferClose').onclick = () => $('xfer').style.display = 'none';
+$('lvClose').onclick = () => $('levels').style.display = 'none';
+$('rulesBtn').onclick = () => $('rules').style.display = 'flex';
+$('rulesClose').onclick = () => { $('rules').style.display = 'none'; store.set('seenRules', true); };
+
+// ---- hints ------------------------------------------------------------------
+function clearHintMarks() { document.querySelectorAll('.cell').forEach(d => d.classList.remove('hintFocus', 'hintElim', 'hintPlace', 'hintBad')); }
+function closeHint() { hintStep = null; $('hint').style.display = 'none'; clearHintMarks(); }
+function showHint(tag, text, opts = {}) {
+  clearHintMarks();
+  (opts.focus || []).forEach(([r, c]) => cells[r][c].classList.add('hintFocus'));
+  (opts.cells || []).forEach(([r, c]) => cells[r][c].classList.add(opts.cls));
+  $('hintTag').textContent = tag; $('hintText').textContent = text;
+  $('hintApply').style.display = opts.apply ? '' : 'none';
+  $('hint').style.display = 'block';
+}
+$('hintClose').onclick = closeHint;
+$('hintBtn').onclick = () => {
+  if (solved) return;
+  const sol = L.solution;
+  // 1) rule breaks the player can see
+  const { bad } = conflicts();
+  if (bad.size) { hintStep = null; return showHint('Rule broken', 'The red planes break a rule: they share a row, column or sector, or they touch.', { cells: [...bad].map(k => k.split(',').map(Number)), cls: 'hintBad' }); }
+  // 2) a wrong cat or a wrong X (checked against the answer)
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    if (grid[r][c] === 2 && sol[r] !== c) { hintStep = { fix: [r, c, 0] };
+      return showHint('Wrong plane', "This plane doesn't fit with the rest of the puzzle, even though it isn't breaking a rule yet.", { cells: [[r, c]], cls: 'hintBad', apply: true }); }
+    if (grid[r][c] === 1 && sol[r] === c) { hintStep = { fix: [r, c, 0] };
+      return showHint('Wrong ✕', 'This ✕ is covering a cell that actually needs a plane.', { cells: [[r, c]], cls: 'hintBad', apply: true }); }
+  }
+  // 3) next logical step from what's on the board
+  const cats = [], xs = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { if (grid[r][c] === 2) cats.push([r, c]); if (grid[r][c] === 1) xs.push([r, c]); }
+  const s = CatLogic.makeState(L.regions, cats, xs);
+  // cells blocked by existing cats but not yet marked: point those out first
+  const unmarked = [];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (grid[r][c] === 0 && !s.cand[r][c]) unmarked.push([r, c]);
+  if (unmarked.length && !$('autoX').checked) {
+    hintStep = { type: 'eliminate', cells: unmarked };
+    return showHint('Clean up', "Your planes already block these cells (same row, column or sector, or too close). You can ✕ them out.", { cells: unmarked, cls: 'hintElim', apply: true });
+  }
+  const st = CatLogic.nextStep(s);
+  if (!st) return showHint('Hmm', "I couldn't find a step. You may be one move from done.", {});
+  hintStep = st;
+  const tags = { 1: 'Last spot', 2: 'Locked line', 3: 'Locked group', 4: 'What if…' };
+  showHint(tags[st.level] || 'Hint', st.text, { focus: st.focus, cells: st.cells, cls: st.type === 'place' ? 'hintPlace' : 'hintElim', apply: true });
+};
+$('hintApply').onclick = () => {
+  if (!hintStep) return closeHint();
+  undoStack.push(snapshot());
+  if (hintStep.fix) { const [r, c, v] = hintStep.fix; grid[r][c] = v; }
+  const changed = {};
+  if (hintStep.type === 'place') { hintStep.cells.forEach(([r, c]) => { grid[r][c] = 2; changed[r + ',' + c] = 'popIcon'; }); Sfx.right(); }
+  else if (!hintStep.fix) { hintStep.cells.forEach(([r, c]) => { if (grid[r][c] === 0) { grid[r][c] = 1; changed[r + ',' + c] = 'popX'; } }); Sfx.x(3); }
+  closeHint(); render(changed);
+};
+
+document.addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft' && li > 0) { save(); loadLevel(li - 1); } if (e.key === 'ArrowRight' && li < LEVELS.length - 1) { save(); loadLevel(li + 1); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+$('winIcon').innerHTML = ICON_SVG.replace('class="icon"', 'class="icon" style="width:56px;height:56px"');
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !/claude|claudeusercontent/.test(location.hostname)) {
+  try { navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
+}
+loadLevel(li);
+if (!store.get('seenRules', false)) $('rules').style.display = 'flex';
+</script>
+</body>
+</html>
